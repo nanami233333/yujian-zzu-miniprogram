@@ -9,7 +9,7 @@ import {
   ensureActiveSession,
   ensureDormMeters,
 } from '../../services/campusStore'
-import { DormMeter, LocationNode } from '../../types/campus'
+import { DormMeter, ElectricityMeterType, LocationNode } from '../../types/campus'
 import { buildDemoLocations } from '../../utils/demoData'
 import {
   getCachedBalance,
@@ -32,14 +32,29 @@ function formatLocationParent(path: LocationNode[]): string {
 }
 
 function buildFullRoomCode(path: LocationNode[]): string {
-  return `${path[0].id}-${path[1].id}--${path[2].id}-${path[3].id}`
+  const leaf = path[3].id
+  if (leaf.indexOf('--') >= 0) {
+    return leaf
+  }
+  return `${path[0].id}-${path[1].id}--${path[2].id}-${leaf}`
+}
+
+function toMeterView(meter: DormMeter | null): MeterView | null {
+  if (!meter) return null
+  return {
+    ...meter,
+    remainingText: meter.remainingKwh !== null ? `${meter.remainingKwh.toFixed(1)} 度` : '-- 度',
+  }
 }
 
 Page({
   data: {
     themeStyle: '',
     cardBalance: '--',
-    meters: [] as MeterView[],
+    lightingMeter: null as MeterView | null,
+    acMeter: null as MeterView | null,
+    pickingType: 'lighting' as ElectricityMeterType,
+    pickingTypeLabel: '照明电费',
     showPicker: false,
     pickerLoading: false,
     pickerPath: [] as LocationNode[],
@@ -56,20 +71,36 @@ Page({
     rechargeHintType: 'err' as 'err' | 'warn',
   },
 
+  _requestedType: '' as string,
+
+  onLoad(options: { type?: string }) {
+    if (options && (options.type === 'lighting' || options.type === 'ac')) {
+      this._requestedType = options.type
+    }
+  },
+
   onShow() {
     this.syncState()
+    if (this._requestedType) {
+      const targetType = this._requestedType as ElectricityMeterType
+      this._requestedType = ''
+      const meters = ensureDormMeters()
+      const hasType = meters.some((m) => m.meterType === targetType)
+      if (!hasType) {
+        void this.openPickerForType(targetType)
+      }
+    }
   },
 
   syncState() {
     const rawMeters = ensureDormMeters()
-    const meters: MeterView[] = rawMeters.map((m) => ({
-      ...m,
-      remainingText: m.remainingKwh !== null ? `${m.remainingKwh.toFixed(1)} 度` : '-- 度',
-    }))
+    const lighting = rawMeters.find((m) => m.meterType === 'lighting') || null
+    const ac = rawMeters.find((m) => m.meterType === 'ac') || null
     this.setData({
       themeStyle: buildThemeStyle(),
       cardBalance: getCachedBalance(),
-      meters,
+      lightingMeter: toMeterView(lighting),
+      acMeter: toMeterView(ac),
     })
   },
 
@@ -86,7 +117,8 @@ Page({
       const bal = await fetchEcardBalance()
       setCachedBalance(String(bal.balance))
       const updated: DormMeter[] = []
-      for (const m of meters) {
+      for (let i = 0; i < meters.length; i++) {
+        const m = meters[i]
         try {
           const res = await fetchRemainingEnergy(m.roomCode)
           updated.push({
@@ -117,11 +149,12 @@ Page({
 
     const session = ensureActiveSession()
     if (session.mode === 'demo') {
+      const defaultKwh = target.meterType === 'ac' ? 64.0 : 42.5
       const next = meters.map((m) =>
         m.id === id
           ? {
               ...m,
-              remainingKwh: m.remainingKwh !== null ? m.remainingKwh : 42.5,
+              remainingKwh: m.remainingKwh !== null ? m.remainingKwh : defaultKwh,
               updatedAt: formatNowClock(),
             }
           : m
@@ -150,29 +183,26 @@ Page({
     }
   },
 
-  onPinMeter(e: WechatMiniprogram.TouchEvent) {
-    const id = String(e.currentTarget.dataset.id || '')
-    const next = ensureDormMeters().map((m) => ({
-      ...m,
-      isPinned: m.id === id,
-    }))
-    setDormMeters(next)
-    this.syncState()
-    wx.showToast({ title: '已设为首页置顶电表', icon: 'success' })
-  },
-
   onDeleteMeter(e: WechatMiniprogram.TouchEvent) {
     const id = String(e.currentTarget.dataset.id || '')
     const next = ensureDormMeters().filter((m) => m.id !== id)
-    if (next.length > 0 && !next.some((m) => m.isPinned)) {
-      next[0].isPinned = true
-    }
     setDormMeters(next)
     this.syncState()
+    wx.showToast({ title: '已解绑房间', icon: 'none' })
   },
 
-  async openPicker() {
+  async onBindLighting() {
+    await this.openPickerForType('lighting')
+  },
+
+  async onBindAc() {
+    await this.openPickerForType('ac')
+  },
+
+  async openPickerForType(meterType: ElectricityMeterType) {
     this.setData({
+      pickingType: meterType,
+      pickingTypeLabel: meterType === 'ac' ? '空调电费' : '照明电费',
       showPicker: true,
       pickerPath: [],
       pickerBreadcrumb: '',
@@ -223,21 +253,46 @@ Page({
 
     const roomCode = buildFullRoomCode(nextPath)
     const label = `${nextPath[1].name} · ${nextPath[3].name}`
+    const meterType = this.data.pickingType
     const existing = ensureDormMeters()
+    const session = ensureActiveSession()
+
+    let initialKwh: number | null = null
+    let updatedAt = '待查询'
+    if (session.mode === 'demo') {
+      initialKwh = meterType === 'ac' ? 68.5 : 42.8
+      updatedAt = '示例数据'
+    } else {
+      try {
+        const energyRes = await fetchRemainingEnergy(roomCode)
+        initialKwh = Number(energyRes.energy)
+        updatedAt = formatNowClock()
+      } catch {
+        // Keep bound even if initial energy query fails
+      }
+    }
+
     const newMeter: DormMeter = {
-      id: `${Date.now()}`,
+      id: `${meterType}-${Date.now()}`,
+      meterType,
       label,
       roomCode,
       pathNames: nextPath.map((n) => n.name),
-      remainingKwh: null,
-      updatedAt: '待查询',
-      isPinned: existing.length === 0,
+      remainingKwh: initialKwh,
+      updatedAt,
+      isPinned: true,
     }
-    const merged = [...existing.filter((m) => m.roomCode !== roomCode), newMeter]
+    const merged = [
+      ...existing.filter((m) => m.meterType !== meterType),
+      newMeter,
+    ]
     setDormMeters(merged)
     this.setData({ showPicker: false })
     this.syncState()
-    wx.showToast({ title: '房间绑定成功', icon: 'success' })
+    wx.showToast({
+      title: `${meterType === 'ac' ? '空调' : '照明'}房间绑定成功`,
+      icon: 'success',
+    })
   },
 
   async onPickerBack() {
@@ -247,7 +302,13 @@ Page({
 
   openRecharge(e: WechatMiniprogram.TouchEvent) {
     const id = String(e.currentTarget.dataset.id || '')
-    const target = this.data.meters.find((m) => m.id === id) || null
+    const target =
+      this.data.lightingMeter && this.data.lightingMeter.id === id
+        ? this.data.lightingMeter
+        : this.data.acMeter && this.data.acMeter.id === id
+          ? this.data.acMeter
+          : null
+    if (!target) return
     this.setData({
       rechargeTarget: target,
       rechargeAmount: 50,

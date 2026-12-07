@@ -13,8 +13,18 @@ from http.server import ThreadingHTTPServer
 from typing import Any
 
 from app import BackendService, create_http_handler, location_parent_from_path, normalize_timetable
-from cas_proxy import PayCipherBox
+from cas_proxy import _ensure_sm2_hex
 from zzu_native import LibZzuLibrary, ZzuNativeError
+
+_TEST_CAS_PEM = """-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRlvyHKvdgJYgTkemXtT
+BQnVyLs8P7LBVKZcrq05UVb+kygoLg6migOVCK8Xy8sKSncinPr/Hg0Kj1djz3mW
+mnU0aXn5iSoaoy8kZXxcxetwnyRkLaO+69VMw1BbL4JXxLaT4X3PS4nLQJ0a7Rtd
+aECcGBD+nnHCutMCmo108Nscm7A1KJ+mRcaUBQhpJb7+b2qHD2tenjG0zvYVW0Cm
+8EJ5l6LVbySH5UyJI0TLtl7GP2zQgVy33itGGHkIQ9fCLIYYH5bQfj65zHGskQ4K
+IqgK3ih4fZ8dX63pqeKDT3ZT8ehOnRskAAYyLf+UOxHxu4TDV8ciMM5kUz8+btQA
+RQIDAQAB
+-----END PUBLIC KEY-----"""
 
 
 def _parse_spki_n_e(pem: str) -> tuple[int, int]:
@@ -112,6 +122,8 @@ class _MockCasClient:
             }
         if method == "tokens":
             return {"userToken": "UT-MOCK-TOKEN", "refreshToken": "RT-MOCK-TOKEN"}
+        if method == "user_token":
+            return "UT-MOCK-TOKEN"
         if method == "set_tokens":
             self.has_tokens = True
             return None
@@ -223,10 +235,9 @@ class _MockRuntime:
 class _MockCasUpstream:
     def __init__(self, require_mfa: bool = True) -> None:
         self.require_mfa = require_mfa
-        self.box = PayCipherBox(bits=2048)
 
     def get_public_key(self) -> str:
-        return self.box.public_key_pem
+        return _TEST_CAS_PEM
 
     def detect_mfa(self, enc_u: str, enc_p: str, _device_id: str) -> dict[str, Any]:
         assert enc_u.startswith("__RSA__") and enc_p.startswith("__RSA__")
@@ -245,6 +256,40 @@ class _MockCasUpstream:
     def password_login(self, enc_u: str, enc_p: str, _device_id: str, _mfa_state: str) -> dict[str, str]:
         assert enc_u.startswith("__RSA__") and enc_p.startswith("__RSA__")
         return {"userToken": "UT-MOCK-TOKEN", "refreshToken": "RT-MOCK-TOKEN"}
+
+
+class _MockEcardUpstream:
+    def __init__(self) -> None:
+        self.tx_counter = 0
+
+    def exchange_access_token(self, cas_user_token: str) -> str:
+        assert cas_user_token == "UT-MOCK-TOKEN"
+        return "ECARD-ACCESS-TOKEN"
+
+    def get_pay_challenge(self, access_token: str) -> dict[str, Any]:
+        assert access_token == "ECARD-ACCESS-TOKEN"
+        self.tx_counter += 1
+        return {
+            "encryptId": "enc-id-1",
+            "sm2PublicKey": "04" + "11" * 64,
+            "transactionId": f"tx-{self.tx_counter}",
+            "timestampMs": 1765090000000,
+        }
+
+    def submit_encrypted_pay(
+        self,
+        access_token: str,
+        encrypt_id: str,
+        transaction_id: str,
+        enc_params: str,
+        enc_sm4_key: str,
+    ) -> dict[str, Any]:
+        assert access_token == "ECARD-ACCESS-TOKEN"
+        _ensure_sm2_hex(enc_params, "params")
+        _ensure_sm2_hex(enc_sm4_key, "sm4Key")
+        if transaction_id == "tx-timeout":
+            return {"ok": False, "classification": "unconfirmed", "status": 12, "message": "请求上游超时"}
+        return {"ok": True, "rawResponse": {"success": True, "resultData": {"orderId": encrypt_id}}}
 
 
 class NativeLibraryTests(unittest.TestCase):
@@ -306,25 +351,26 @@ class DomainHelpersTests(unittest.TestCase):
 
 
 class CryptoHelpersTests(unittest.TestCase):
-    def test_pay_cipher_box_roundtrip_and_anti_replay(self) -> None:
-        box = PayCipherBox(bits=2048)
-        challenge = box.issue_challenge()
-        cipher = _rsa_encrypt_pkcs1(
-            challenge["publicKey"],
-            json.dumps({"nonce": challenge["nonce"], "paymentPassword": "654321"}),
-        )
-        self.assertEqual(box.decrypt_payment_password(cipher), "654321")
+    def test_sm2_hex_validator_and_rsa_encrypt(self) -> None:
+        cipher = _rsa_encrypt_pkcs1(_TEST_CAS_PEM, "202300010001")
+        self.assertTrue(cipher.startswith("__RSA__"))
+        valid_hex = "ab" * 100
+        self.assertEqual(_ensure_sm2_hex(valid_hex, "params"), valid_hex)
         with self.assertRaises(ZzuNativeError):
-            box.decrypt_payment_password(cipher)
+            _ensure_sm2_hex("plaintext", "params")
+        with self.assertRaises(ZzuNativeError):
+            _ensure_sm2_hex("zz" * 100, "params")
 
 
 class HttpProxyIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rt = _MockRuntime(require_mfa=True)
         self.upstream = _MockCasUpstream(require_mfa=True)
+        self.ecard_upstream = _MockEcardUpstream()
         self.service = BackendService(
             runtime_factory=lambda: self.rt,
             cas_upstream=self.upstream,  # type: ignore[arg-type]
+            ecard_upstream=self.ecard_upstream,  # type: ignore[arg-type]
         )
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), create_http_handler(self.service))
         self.port = self.httpd.server_address[1]
@@ -348,14 +394,6 @@ class HttpProxyIntegrationTests(unittest.TestCase):
         except urllib.error.HTTPError as err:
             with err:
                 return err.code, json.loads(err.read().decode("utf-8"))
-
-    def _encrypt_pay(self, pay_pwd: str) -> str:
-        code, ch = self._req("GET", "/api/v1/ecard/pay-public-key")
-        self.assertEqual(code, 200)
-        return _rsa_encrypt_pkcs1(
-            ch["publicKey"],
-            json.dumps({"nonce": ch["nonce"], "paymentPassword": pay_pwd}),
-        )
 
     def test_mfa_login_home_eas_ecard_and_error_classification(self) -> None:
         code, health = self._req("GET", "/health")
@@ -407,20 +445,34 @@ class HttpProxyIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(code, 400)
 
-        code, rejected = self._req(
+        code, ch = self._req("POST", "/api/v1/ecard/pay-challenge", {}, sid=sid)
+        self.assertEqual(code, 200)
+        self.assertEqual(ch["encryptId"], "enc-id-1")
+
+        code, pay_ok = self._req(
             "POST",
             "/api/v1/ecard/recharge",
-            {"room": "c1-b2--f3-r4", "amount": 50, "encryptedPayment": self._encrypt_pay("000000")},
+            {
+                "encryptId": ch["encryptId"],
+                "transactionId": ch["transactionId"],
+                "params": "aa" * 120,
+                "sm4Key": "bb" * 112,
+            },
             sid=sid,
         )
         self.assertEqual(code, 200)
-        self.assertFalse(rejected["ok"])
-        self.assertEqual(rejected["classification"], "rejected")
+        self.assertTrue(pay_ok["ok"])
+        self.assertTrue(pay_ok["rawResponse"]["success"])
 
         code, unconfirmed = self._req(
             "POST",
             "/api/v1/ecard/recharge",
-            {"room": "timeout-room", "amount": 50, "encryptedPayment": self._encrypt_pay("111111")},
+            {
+                "encryptId": ch["encryptId"],
+                "transactionId": "tx-timeout",
+                "params": "aa" * 120,
+                "sm4Key": "bb" * 112,
+            },
             sid=sid,
         )
         self.assertEqual(code, 200)

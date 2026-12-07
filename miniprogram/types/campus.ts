@@ -71,8 +71,11 @@ export interface LocationNode {
   hasChildren?: boolean
 }
 
+export type ElectricityMeterType = 'lighting' | 'ac'
+
 export interface DormMeter {
   id: string
+  meterType: ElectricityMeterType
   label: string
   roomCode: string
   pathNames: string[]

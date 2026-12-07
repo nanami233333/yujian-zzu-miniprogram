@@ -12,7 +12,8 @@ const KEYS = {
   balance: 'yjzzu_cached_balance',
   semesters: 'yjzzu_cached_semesters',
   timetable: 'yjzzu_cached_timetable',
-  meters: 'yjzzu_dorm_meters',
+  meters: 'yjzzu_dorm_meters_v2',
+  bindTipDismissed: 'yjzzu_elec_tip_dismissed',
   theme: 'yjzzu_theme_settings',
 }
 
@@ -103,6 +104,14 @@ export function getDormMeters(): DormMeter[] {
 
 export function setDormMeters(meters: DormMeter[]): void {
   safeSet(KEYS.meters, meters)
+}
+
+export function getElectricityTipDismissed(): boolean {
+  return safeGet<boolean>(KEYS.bindTipDismissed, false)
+}
+
+export function setElectricityTipDismissed(dismissed: boolean): void {
+  safeSet(KEYS.bindTipDismissed, dismissed)
 }
 
 export function getThemeSettings(): ThemeSettings {

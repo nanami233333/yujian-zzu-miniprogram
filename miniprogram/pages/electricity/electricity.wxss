@@ -61,6 +61,11 @@
   color: var(--accent);
 }
 
+.ac-tag {
+  background-color: rgba(0, 151, 167, 0.14);
+  color: #00838f;
+}
+
 .meter-energy {
   font-size: 32rpx;
   font-weight: 700;

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from cas_proxy import PayCipherBox, ZzuCasUpstream
+from cas_proxy import ZzuCasUpstream, ZzuEcardUpstream
 from zzu_native import LibZzuLibrary, ZzuNativeError
 
 SESSION_TTL_SECONDS = int(os.environ.get("ZZU_SESSION_TTL", "7200"))
@@ -297,6 +297,9 @@ class SessionRecord:
     _eas: Any = None
     _ecard: Any = None
     _mail: Any = None
+    _ecard_token: str = ""
+    _ecard_cas_token: str = ""
+    _ecard_obtained_at: float = 0.0
 
     def touch(self) -> None:
         self.last_used_at = time.time()
@@ -340,11 +343,12 @@ class BackendService:
         library: LibZzuLibrary | None = None,
         runtime_factory: Callable[[], Any] | None = None,
         cas_upstream: ZzuCasUpstream | None = None,
+        ecard_upstream: ZzuEcardUpstream | None = None,
     ) -> None:
         self._library = library
         self._runtime_factory = runtime_factory
         self._cas_upstream = cas_upstream or ZzuCasUpstream()
-        self._pay_box = PayCipherBox()
+        self._ecard_upstream = ecard_upstream or ZzuEcardUpstream()
         self._runtime: Any = None
         self._sessions: dict[str, SessionRecord] = {}
         self._lock = threading.Lock()
@@ -416,8 +420,28 @@ class BackendService:
     def cas_public_key(self) -> dict[str, str]:
         return {"publicKey": self._cas_upstream.get_public_key()}
 
-    def pay_public_key(self) -> dict[str, str]:
-        return self._pay_box.issue_challenge()
+    def _get_ecard_access_token(self, rec: SessionRecord) -> str:
+        if rec.cas is None:
+            raise ZzuNativeError(5, "尚未完成登录验证", kind="authentication")
+        cas_token = str(rec.cas.call("user_token") or "")
+        now = time.time()
+        if (
+            rec._ecard_token
+            and rec._ecard_cas_token == cas_token
+            and (now - rec._ecard_obtained_at) < 2700
+        ):
+            return rec._ecard_token
+        access_token = self._ecard_upstream.exchange_access_token(cas_token)
+        rec._ecard_token = access_token
+        rec._ecard_cas_token = cas_token
+        rec._ecard_obtained_at = now
+        return access_token
+
+    def ecard_pay_challenge(self, session_id: str) -> dict[str, Any]:
+        rec = self.get_session(session_id)
+        with rec.lock:
+            token = self._get_ecard_access_token(rec)
+            return self._ecard_upstream.get_pay_challenge(token)
 
     def _activate_cas_with_tokens(self, rec: SessionRecord, tokens: dict[str, str]) -> None:
         rt = self._ensure_runtime()
@@ -670,7 +694,11 @@ class BackendService:
             parent = str(body.get("parent") or "")
         with rec.lock:
             ecard = rec.get_ecard()
-            nodes = ecard.call("locations", {"parent": parent}) or []
+            raw_nodes = ecard.call("locations", {"parent": parent}) or []
+            if isinstance(raw_nodes, dict):
+                nodes = [{"id": str(k), "name": str(v)} for k, v in raw_nodes.items()]
+            else:
+                nodes = raw_nodes
             return {"parent": parent, "nodes": nodes}
 
     def ecard_remaining_energy(self, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -685,39 +713,24 @@ class BackendService:
 
     def ecard_recharge(self, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.get_session(session_id)
-        room = str(body.get("room") or "").strip()
-        encrypted_payment = str(body.get("encryptedPayment") or "").strip()
-        try:
-            amount = int(body.get("amount") or 0)
-        except (TypeError, ValueError):
-            amount = 0
         if body.get("paymentPassword"):
             raise ZzuNativeError(1, "禁止明文传输消费密码，请升级客户端", kind="invalid_input")
-        if not room or amount <= 0 or not encrypted_payment:
-            raise ZzuNativeError(1, "请完整填写房间、充值金额和消费密码", kind="invalid_input")
-
-        payment_password = self._pay_box.decrypt_payment_password(encrypted_payment)
+        encrypt_id = str(body.get("encryptId") or "").strip()
+        transaction_id = str(body.get("transactionId") or "").strip()
+        enc_params = str(body.get("params") or "").strip()
+        enc_sm4_key = str(body.get("sm4Key") or "").strip()
+        if not encrypt_id or not transaction_id or not enc_params or not enc_sm4_key:
+            raise ZzuNativeError(1, "缺少客户端 SM2 加密支付参数", kind="invalid_input")
 
         with rec.lock:
-            ecard = rec.get_ecard()
-            try:
-                result = ecard.call(
-                    "recharge_energy",
-                    {
-                        "room": room,
-                        "amount": amount,
-                        "paymentPassword": payment_password,
-                    },
-                )
-                return {"ok": True, "result": result}
-            except ZzuNativeError as exc:
-                classification = classify_ecard_error(exc)
-                return {
-                    "ok": False,
-                    "classification": classification,
-                    "status": exc.status,
-                    "message": exc.message,
-                }
+            token = self._get_ecard_access_token(rec)
+            return self._ecard_upstream.submit_encrypted_pay(
+                token,
+                encrypt_id,
+                transaction_id,
+                enc_params,
+                enc_sm4_key,
+            )
 
     def service_link(self, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.get_session(session_id)
@@ -793,9 +806,6 @@ def create_http_handler(service: BackendService, api_token: str = "") -> type[Ba
                 if path == "/api/v1/auth/cas-public-key":
                     self._send_json(200, service.cas_public_key())
                     return
-                if path == "/api/v1/ecard/pay-public-key":
-                    self._send_json(200, service.pay_public_key())
-                    return
                 sid = self._session_id()
                 if path == "/api/v1/home/summary":
                     self._send_json(200, service.home_summary(sid))
@@ -836,6 +846,8 @@ def create_http_handler(service: BackendService, api_token: str = "") -> type[Ba
                     self._send_json(200, service.ecard_locations(self._session_id(body), body))
                 elif path == "/api/v1/ecard/remaining-energy":
                     self._send_json(200, service.ecard_remaining_energy(self._session_id(body), body))
+                elif path == "/api/v1/ecard/pay-challenge":
+                    self._send_json(200, service.ecard_pay_challenge(self._session_id(body)))
                 elif path == "/api/v1/ecard/recharge":
                     self._send_json(200, service.ecard_recharge(self._session_id(body), body))
                 elif path == "/api/v1/services/link":

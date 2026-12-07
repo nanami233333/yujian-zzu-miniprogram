@@ -24,24 +24,53 @@
     <text class="demo-banner-btn">去登录 ›</text>
   </view>
 
-  <view class="bento-row">
-    <view class="bento-item card" bindtap="onRefreshHome">
+  <view class="balance-banner card" bindtap="onRefreshHome">
+    <view>
       <view class="bento-label">一卡通余额</view>
-      <view class="bento-value-row">
+      <view class="bento-value-row" style="margin: 8rpx 0 4rpx;">
         <text class="currency">¥</text>
         <text class="bento-num">{{balanceText}}</text>
       </view>
-      <view class="bento-foot">{{loading ? '同步中...' : '下拉或点击刷新'}}</view>
     </view>
+    <view class="balance-refresh">{{loading ? '同步中...' : '点击或下拉刷新'}}</view>
+  </view>
 
-    <view class="bento-item card" bindtap="goElectricity">
-      <view class="bento-label">宿舍电费</view>
-      <view wx:if="{{hasMeters}}" class="bento-value-row">
-        <text class="bento-num">{{pinnedEnergyText}}</text>
+  <view class="bento-row">
+    <view class="bento-item card" bindtap="goElectricityLighting">
+      <view class="elec-card-head">
+        <text class="bento-label">照明电费</text>
+        <text class="elec-tag tag-light">照明</text>
+      </view>
+      <view wx:if="{{lightingBound}}" class="bento-value-row">
+        <text class="bento-num">{{lightingEnergyText}}</text>
         <text class="unit">度</text>
       </view>
-      <view wx:else class="bento-empty">未绑定房间</view>
-      <view class="bento-foot">{{hasMeters ? pinnedRoomLabel : '点击绑定宿舍电表'}}</view>
+      <view wx:else class="bento-empty">需要绑定房间</view>
+      <view class="bento-foot">{{lightingBound ? lightingRoomLabel : '点击绑定照明电表 ›'}}</view>
+    </view>
+
+    <view class="bento-item card" bindtap="goElectricityAc">
+      <view class="elec-card-head">
+        <text class="bento-label">空调电费</text>
+        <text class="elec-tag tag-ac">空调</text>
+      </view>
+      <view wx:if="{{acBound}}" class="bento-value-row">
+        <text class="bento-num">{{acEnergyText}}</text>
+        <text class="unit">度</text>
+      </view>
+      <view wx:else class="bento-empty">需要绑定房间</view>
+      <view class="bento-foot">{{acBound ? acRoomLabel : '点击绑定空调电表 ›'}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{showElecBindTip}}" class="soft-tip-bar">
+    <view class="soft-tip-body">
+      <text class="soft-tip-title">按需绑定宿舍电表</text>
+      <text class="soft-tip-desc">可分别绑定照明与空调房间查看余量；暂不绑定也不影响课表与其他功能。</text>
+    </view>
+    <view class="soft-tip-actions">
+      <text class="tip-link" bindtap="goElectricity">去绑定</text>
+      <text class="tip-dismiss" bindtap="onDismissElecTip">知道了</text>
     </view>
   </view>
 

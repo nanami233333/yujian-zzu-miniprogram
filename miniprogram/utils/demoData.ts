@@ -216,22 +216,13 @@ export function buildDemoLocations(parent: string): LocationNode[] {
     ]
   }
   return [
-    { id: 'r406', name: '406室', hasChildren: false },
-    { id: 'r407', name: '407室', hasChildren: false },
-    { id: 'r408', name: '408室', hasChildren: false },
+    { id: 'c1-b1--f4-r406d', name: '406照明', hasChildren: false },
+    { id: 'c1-b1--f4-r406k', name: '406空调', hasChildren: false },
+    { id: 'c1-b1--f4-r408d', name: '408照明', hasChildren: false },
+    { id: 'c1-b1--f4-r408k', name: '408空调', hasChildren: false },
   ]
 }
 
 export function getInitialDemoMeters(): DormMeter[] {
-  return [
-    {
-      id: 'demo-meter-1',
-      label: '柳园12号楼 · 408室',
-      roomCode: 'c1-b1--f4-r408',
-      pathNames: ['主校区', '柳园12号楼', '4层', '408室'],
-      remainingKwh: 48.2,
-      updatedAt: '示例数据',
-      isPinned: true,
-    },
-  ]
+  return []
 }

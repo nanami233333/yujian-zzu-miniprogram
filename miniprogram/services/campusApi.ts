@@ -8,6 +8,13 @@ import {
   UserProfile,
 } from '../types/campus'
 import { rsaEncryptToCasFormat } from '../utils/rsa'
+import {
+  generateRandomSm4Key,
+  parseRoomLocationFields,
+  sm2EncryptToHex,
+  sm4DecryptBase64ToUtf8,
+  utf8ToBytes,
+} from '../utils/smCrypto'
 import { API_BASE_URL, getStoredSession } from '../utils/storage'
 
 export class ApiRequestError extends Error {
@@ -186,20 +193,91 @@ export async function submitElectricityRecharge(
   amount: number,
   paymentPassword: string
 ): Promise<RechargeResult> {
-  const keyRes = await requestJson<{ publicKey: string; nonce: string }>(
-    'GET',
-    '/api/v1/ecard/pay-public-key'
+  const loc = parseRoomLocationFields(room)
+  const challenge = await requestJson<{
+    encryptId: string
+    sm2PublicKey: string
+    transactionId: string
+    timestampMs: number
+  }>('POST', '/api/v1/ecard/pay-challenge', {})
+
+  const paymentObj = {
+    utilityType: 'electric',
+    bigArea: '',
+    area: loc.area,
+    building: loc.building,
+    unit: '',
+    level: loc.level,
+    room: loc.room,
+    subArea: '',
+    appId: 'electric',
+    payCode: '06',
+    password: paymentPassword,
+    amt: String(amount),
+    timestamp: challenge.timestampMs,
+    customfield: {},
+  }
+
+  const sm4Key = await generateRandomSm4Key()
+  const encryptedParams = await sm2EncryptToHex(
+    challenge.sm2PublicKey,
+    utf8ToBytes(JSON.stringify(paymentObj))
   )
-  const payloadText = JSON.stringify({
-    nonce: keyRes.nonce,
-    paymentPassword,
+  const encryptedSm4Key = await sm2EncryptToHex(
+    challenge.sm2PublicKey,
+    utf8ToBytes(sm4Key)
+  )
+
+  const res = await requestJson<{
+    ok: boolean
+    classification?: 'rejected' | 'unconfirmed'
+    message?: string
+    rawResponse?: Record<string, unknown>
+  }>('POST', '/api/v1/ecard/recharge', {
+    encryptId: challenge.encryptId,
+    transactionId: challenge.transactionId,
+    params: encryptedParams,
+    sm4Key: encryptedSm4Key,
   })
-  const encryptedPayment = await rsaEncryptToCasFormat(keyRes.publicKey, payloadText)
-  return requestJson<RechargeResult>('POST', '/api/v1/ecard/recharge', {
-    room,
-    amount,
-    encryptedPayment,
-  })
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      classification: res.classification || 'unconfirmed',
+      message: res.message,
+    }
+  }
+
+  let actual = (res.rawResponse || {}) as Record<string, unknown>
+  if (actual.success !== true && typeof actual.data === 'string' && actual.data.length > 0) {
+    try {
+      actual = JSON.parse(sm4DecryptBase64ToUtf8(actual.data, sm4Key)) as Record<string, unknown>
+    } catch {
+      return {
+        ok: false,
+        classification: 'unconfirmed',
+        message: '充值响应解密失败，支付结果未知，请先查询一卡通余额后再决定是否重试',
+      }
+    }
+  }
+
+  if (actual.success === true) {
+    return { ok: true }
+  }
+  if (actual.success === false) {
+    const errMsg =
+      typeof actual.message === 'string' && actual.message
+        ? actual.message
+        : typeof actual.msg === 'string' && actual.msg
+          ? actual.msg
+          : '充值未成功，请核对消费密码或卡片状态'
+    return { ok: false, classification: 'rejected', message: errMsg }
+  }
+  return {
+    ok: false,
+    classification: 'unconfirmed',
+    message: '充值响应缺少确认结果，请先核对一卡通余额后再决定是否重试',
+  }
 }
 
 export function fetchServiceSsoLink(

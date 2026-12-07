@@ -7,43 +7,68 @@
       </view>
       <view class="badge" bindtap="refreshAllMeters">全部刷新</view>
     </view>
-    <view class="bal-tip">提示：充值前请核对房间号；若网络超时未确认，请先核查卡余额避免重复扣款。</view>
+    <view class="bal-tip">消费密码将在手机端直接国密 SM2 加密后直连校园卡扣款接口；按需绑定照明或空调房间即可。</view>
   </view>
 
   <view class="section-header">
-    <text class="section-title">已绑定的宿舍电表 ({{meters.length}})</text>
-    <text class="section-action" bindtap="openPicker">+ 绑定房间</text>
+    <text class="section-title">照明电费</text>
+    <text class="section-action" bindtap="onBindLighting">{{lightingMeter ? '更换房间' : '+ 绑定房间'}}</text>
   </view>
 
-  <view wx:if="{{meters.length > 0}}" class="meter-list">
-    <view wx:for="{{meters}}" wx:key="id" class="meter-card card">
-      <view class="meter-head">
-        <view class="meter-title-wrap">
-          <text class="meter-name">{{item.label}}</text>
-          <text wx:if="{{item.isPinned}}" class="pin-tag">首页置顶</text>
-        </view>
-        <text class="meter-energy">{{item.remainingText}}</text>
+  <view wx:if="{{lightingMeter}}" class="meter-card card">
+    <view class="meter-head">
+      <view class="meter-title-wrap">
+        <text class="meter-name">{{lightingMeter.label}}</text>
+        <text class="pin-tag">照明电表</text>
       </view>
-      <view class="meter-sub">更新：{{item.updatedAt}} · 编码 {{item.roomCode}}</view>
-      <view class="meter-actions">
-        <view class="act-btn" data-id="{{item.id}}" bindtap="onQueryMeter">查余量</view>
-        <view class="act-btn" data-id="{{item.id}}" bindtap="onPinMeter">{{item.isPinned ? '已置顶' : '置顶首页'}}</view>
-        <view class="act-btn act-primary" data-id="{{item.id}}" bindtap="openRecharge">充电费</view>
-        <view class="act-btn act-danger" data-id="{{item.id}}" bindtap="onDeleteMeter">移除</view>
-      </view>
+      <text class="meter-energy">{{lightingMeter.remainingText}}</text>
+    </view>
+    <view class="meter-sub">更新：{{lightingMeter.updatedAt}} · 编码 {{lightingMeter.roomCode}}</view>
+    <view class="meter-actions">
+      <view class="act-btn" data-id="{{lightingMeter.id}}" bindtap="onQueryMeter">查余量</view>
+      <view class="act-btn act-primary" data-id="{{lightingMeter.id}}" bindtap="openRecharge">充电费</view>
+      <view class="act-btn" bindtap="onBindLighting">换绑</view>
+      <view class="act-btn act-danger" data-id="{{lightingMeter.id}}" bindtap="onDeleteMeter">解绑</view>
     </view>
   </view>
 
-  <view wx:else class="card empty-box" bindtap="openPicker">
-    <view class="empty-title">还没有绑定宿舍房间</view>
-    <view class="empty-sub">点击右上角「绑定房间」，按校区/楼栋/楼层/房间逐步选择</view>
+  <view wx:else class="card empty-box" bindtap="onBindLighting">
+    <view class="empty-title">需要绑定照明房间</view>
+    <view class="empty-sub">点击按校区/楼栋/楼层/房间选择，绑定后将同步显示在首页</view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">空调电费</text>
+    <text class="section-action" bindtap="onBindAc">{{acMeter ? '更换房间' : '+ 绑定房间'}}</text>
+  </view>
+
+  <view wx:if="{{acMeter}}" class="meter-card card">
+    <view class="meter-head">
+      <view class="meter-title-wrap">
+        <text class="meter-name">{{acMeter.label}}</text>
+        <text class="pin-tag ac-tag">空调电表</text>
+      </view>
+      <text class="meter-energy">{{acMeter.remainingText}}</text>
+    </view>
+    <view class="meter-sub">更新：{{acMeter.updatedAt}} · 编码 {{acMeter.roomCode}}</view>
+    <view class="meter-actions">
+      <view class="act-btn" data-id="{{acMeter.id}}" bindtap="onQueryMeter">查余量</view>
+      <view class="act-btn act-primary" data-id="{{acMeter.id}}" bindtap="openRecharge">充电费</view>
+      <view class="act-btn" bindtap="onBindAc">换绑</view>
+      <view class="act-btn act-danger" data-id="{{acMeter.id}}" bindtap="onDeleteMeter">解绑</view>
+    </view>
+  </view>
+
+  <view wx:else class="card empty-box" bindtap="onBindAc">
+    <view class="empty-title">需要绑定空调房间</view>
+    <view class="empty-sub">点击选择空调电表房间，暂不绑定也不影响日常使用</view>
   </view>
 
   <!-- 四级宿舍选择器 -->
   <view wx:if="{{showPicker}}" class="modal-mask" bindtap="closePicker">
     <view class="modal-sheet card" catchtap="noop">
       <view class="modal-header">
-        <text class="modal-title">选择宿舍（{{levelTitle}}）</text>
+        <text class="modal-title">绑定{{pickingTypeLabel}}（{{levelTitle}}）</text>
         <text class="modal-close" bindtap="closePicker">取消</text>
       </view>
 
@@ -101,7 +126,7 @@
       <input
         class="text-input"
         password
-        placeholder="请输入6位消费密码"
+        placeholder="请输入6位消费密码（端到端国密加密）"
         value="{{paymentPassword}}"
         bindinput="onPayPwdInput"
       />

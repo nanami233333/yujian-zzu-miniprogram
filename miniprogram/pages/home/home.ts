@@ -1,20 +1,24 @@
-import { fetchHomeSummary } from '../../services/campusApi'
+import { fetchHomeSummary, fetchRemainingEnergy } from '../../services/campusApi'
 import {
   buildThemeStyle,
   ensureActiveSession,
   ensureDormMeters,
 } from '../../services/campusStore'
-import { TimetableData, TimetableEntry } from '../../types/campus'
+import { DormMeter, TimetableData, TimetableEntry } from '../../types/campus'
 import { buildDemoHomeSummary } from '../../utils/demoData'
 import {
   getCachedBalance,
   getCachedTimetable,
+  getElectricityTipDismissed,
   setCachedBalance,
   setCachedSemesters,
   setCachedTimetable,
+  setDormMeters,
+  setElectricityTipDismissed,
 } from '../../utils/storage'
 import {
   computeGreeting,
+  formatNowClock,
   formatTimeRange,
   formatTodayLabel,
   getTodayWeekday,
@@ -42,9 +46,13 @@ Page({
     isDemo: true,
     loading: false,
     balanceText: '--',
-    hasMeters: false,
-    pinnedEnergyText: '--',
-    pinnedRoomLabel: '未设置房间',
+    lightingBound: false,
+    lightingEnergyText: '--',
+    lightingRoomLabel: '需要绑定房间',
+    acBound: false,
+    acEnergyText: '--',
+    acRoomLabel: '需要绑定房间',
+    showElecBindTip: false,
     todayCourses: [] as TodayCourseView[],
   },
 
@@ -65,7 +73,8 @@ Page({
     const isDemo = session.mode === 'demo'
     const now = new Date()
     const meters = ensureDormMeters()
-    const pinned = meters.find((m) => m.isPinned) || meters[0] || null
+    const lighting = meters.find((m) => m.meterType === 'lighting') || null
+    const ac = meters.find((m) => m.meterType === 'ac') || null
 
     let timetable: TimetableData | null = getCachedTimetable()
     let balance = getCachedBalance()
@@ -97,6 +106,9 @@ Page({
         })
       )
 
+    const tipDismissed = getElectricityTipDismissed()
+    const anyUnbound = !lighting || !ac
+
     this.setData({
       themeStyle: buildThemeStyle(),
       greeting: computeGreeting(now.getHours()),
@@ -106,10 +118,15 @@ Page({
       weekBadge: `第 ${currentWeek} 周`,
       isDemo,
       balanceText: balance,
-      hasMeters: Boolean(pinned),
-      pinnedEnergyText:
-        pinned && pinned.remainingKwh !== null ? pinned.remainingKwh.toFixed(1) : '--',
-      pinnedRoomLabel: pinned ? pinned.label : '未设置房间',
+      lightingBound: Boolean(lighting),
+      lightingEnergyText:
+        lighting && lighting.remainingKwh !== null ? lighting.remainingKwh.toFixed(1) : '--',
+      lightingRoomLabel: lighting ? lighting.label : '需要绑定房间',
+      acBound: Boolean(ac),
+      acEnergyText:
+        ac && ac.remainingKwh !== null ? ac.remainingKwh.toFixed(1) : '--',
+      acRoomLabel: ac ? ac.label : '需要绑定房间',
+      showElecBindTip: anyUnbound && !tipDismissed,
       todayCourses: todayEntries,
     })
 
@@ -133,6 +150,26 @@ Page({
       if (summary.balance) setCachedBalance(String(summary.balance))
       if (summary.semesters && summary.semesters.length) setCachedSemesters(summary.semesters)
       if (summary.timetable) setCachedTimetable(summary.timetable)
+
+      const meters = ensureDormMeters()
+      if (meters.length > 0) {
+        const updatedMeters: DormMeter[] = []
+        for (let i = 0; i < meters.length; i++) {
+          const m = meters[i]
+          try {
+            const energyRes = await fetchRemainingEnergy(m.roomCode)
+            updatedMeters.push({
+              ...m,
+              remainingKwh: Number(energyRes.energy),
+              updatedAt: formatNowClock(),
+            })
+          } catch {
+            updatedMeters.push(m)
+          }
+        }
+        setDormMeters(updatedMeters)
+      }
+
       this.syncLocalView()
       if (!silent) {
         wx.showToast({ title: '数据已更新', icon: 'success' })
@@ -145,6 +182,11 @@ Page({
     } finally {
       this.setData({ loading: false })
     }
+  },
+
+  onDismissElecTip() {
+    setElectricityTipDismissed(true)
+    this.setData({ showElecBindTip: false })
   },
 
   onModeTap() {
@@ -169,6 +211,14 @@ Page({
 
   goElectricity() {
     wx.navigateTo({ url: '/pages/electricity/electricity' })
+  },
+
+  goElectricityLighting() {
+    wx.navigateTo({ url: '/pages/electricity/electricity?type=lighting' })
+  },
+
+  goElectricityAc() {
+    wx.navigateTo({ url: '/pages/electricity/electricity?type=ac' })
   },
 
   goEas() {

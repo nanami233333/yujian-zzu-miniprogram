@@ -91,14 +91,54 @@
   flex-shrink: 0;
 }
 
+.balance-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 26rpx;
+  margin-bottom: 18rpx;
+}
+
+.balance-refresh {
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  background-color: var(--surface-2);
+  color: var(--text-sub);
+  font-size: 22rpx;
+}
+
 .bento-row {
   display: flex;
-  gap: 20rpx;
+  gap: 18rpx;
 }
 
 .bento-item {
   flex: 1;
   padding: 24rpx;
+}
+
+.elec-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+}
+
+.elec-tag {
+  font-size: 20rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-weight: 600;
+}
+
+.tag-light {
+  background-color: rgba(230, 155, 0, 0.14);
+  color: #c77c00;
+}
+
+.tag-ac {
+  background-color: rgba(0, 151, 167, 0.14);
+  color: #00838f;
 }
 
 .bento-label {
@@ -120,7 +160,7 @@
 }
 
 .bento-num {
-  font-size: 42rpx;
+  font-size: 40rpx;
   font-weight: 700;
   color: var(--text);
 }
@@ -132,7 +172,7 @@
 }
 
 .bento-empty {
-  font-size: 30rpx;
+  font-size: 28rpx;
   font-weight: 600;
   color: var(--text-muted);
   margin: 16rpx 0 10rpx;
@@ -144,6 +184,56 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.soft-tip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 18rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx;
+  background-color: var(--surface-2);
+  border: 1rpx solid var(--border);
+}
+
+.soft-tip-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.soft-tip-title {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.soft-tip-desc {
+  font-size: 20rpx;
+  color: var(--text-sub);
+  margin-top: 4rpx;
+  line-height: 1.4;
+}
+
+.soft-tip-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10rpx;
+  flex-shrink: 0;
+}
+
+.tip-link {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.tip-dismiss {
+  font-size: 20rpx;
+  color: var(--text-muted);
 }
 
 .course-list {

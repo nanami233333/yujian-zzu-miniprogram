@@ -8,7 +8,6 @@ import {
 } from '../types/campus'
 import {
   buildDemoSession,
-  getInitialDemoMeters,
 } from '../utils/demoData'
 import {
   getDormMeters,
@@ -199,11 +198,10 @@ export function ensureActiveSession(): AuthSession {
 }
 
 export function ensureDormMeters(): DormMeter[] {
-  const existing = getDormMeters()
-  if (existing.length > 0) return existing
-  const initial = getInitialDemoMeters()
-  setDormMeters(initial)
-  return initial
+  return getDormMeters().map((m) => ({
+    ...m,
+    meterType: m.meterType === 'ac' ? 'ac' : 'lighting',
+  }))
 }
 
 export function isDarkActive(settings: ThemeSettings): boolean {

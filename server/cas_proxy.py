@@ -1,181 +1,49 @@
-"""Zero-knowledge ZZU CAS upstream client & ephemeral payment RSA cipher box."""
+"""Zero-knowledge ZZU CAS and Ecard upstream proxy helpers."""
 
 from __future__ import annotations
 
-import base64
 import json
-import secrets
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from zzu_native import ZzuNativeError
 
 CAS_URL = "https://cas.s.zzu.edu.cn"
+ECARD_URL = "https://ecard.v.zzu.edu.cn/server"
 APP_AGENT = "SWSuperApp/1.1.1()"
 PUBKEY_AGENT = "okhttp/3.12.1"
 
-_SMALL_PRIMES = (
-    3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
-    79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157,
-    163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239,
-    241, 251, 257, 263, 269, 271, 277, 281, 283, 293,
-)
+_SHANGHAI_TZ = timezone(timedelta(hours=8))
 
 
-def _der_len(length: int) -> bytes:
-    if length < 0x80:
-        return bytes([length])
-    raw = length.to_bytes((length.bit_length() + 7) // 8, "big")
-    return bytes([0x80 | len(raw)]) + raw
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
 
 
-def _der_tlv(tag: int, content: bytes) -> bytes:
-    return bytes([tag]) + _der_len(len(content)) + content
-
-
-def _der_int(value: int) -> bytes:
-    raw = value.to_bytes(max(1, (value.bit_length() + 7) // 8), "big")
-    if raw[0] & 0x80:
-        raw = b"\x00" + raw
-    return _der_tlv(0x02, raw)
-
-
-def _is_probable_prime(n: int, rounds: int = 16) -> bool:
-    if n < 2:
-        return False
-    for p in _SMALL_PRIMES:
-        if n == p:
-            return True
-        if n % p == 0:
-            return False
-    d = n - 1
-    s = 0
-    while (d & 1) == 0:
-        d >>= 1
-        s += 1
-    for _ in range(rounds):
-        a = secrets.randbelow(n - 3) + 2
-        x = pow(a, d, n)
-        if x == 1 or x == n - 1:
-            continue
-        for _ in range(s - 1):
-            x = (x * x) % n
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _generate_prime(bits: int) -> int:
-    while True:
-        cand = secrets.randbits(bits)
-        # Fix top two bits so n = p * q is guaranteed full bit length, and LSB so it's odd.
-        cand |= (1 << (bits - 1)) | (1 << (bits - 2)) | 1
-        if _is_probable_prime(cand):
-            return cand
-
-
-def _encode_spki_pem(n: int, e: int) -> str:
-    rsa_pub = _der_tlv(0x30, _der_int(n) + _der_int(e))
-    # OID 1.2.840.113549.1.1.1 + NULL
-    alg_id = bytes.fromhex("300d06092a864886f70d0101010500")
-    bit_string = _der_tlv(0x03, b"\x00" + rsa_pub)
-    spki = _der_tlv(0x30, alg_id + bit_string)
-    b64 = base64.b64encode(spki).decode("ascii")
-    lines = [b64[i : i + 64] for i in range(0, len(b64), 64)]
-    return "-----BEGIN PUBLIC KEY-----\n" + "\n".join(lines) + "\n-----END PUBLIC KEY-----"
-
-
-class PayCipherBox:
-    """In-memory 2048-bit RSA keypair + single-use nonce store for payment passwords."""
-
-    def __init__(self, bits: int = 2048, nonce_ttl_seconds: int = 120) -> None:
-        self.e = 65537
-        half = bits // 2
-        while True:
-            p = _generate_prime(half)
-            if (p - 1) % self.e == 0:
-                continue
-            q = _generate_prime(bits - half)
-            if q == p or (q - 1) % self.e == 0:
-                continue
-            n = p * q
-            if n.bit_length() == bits:
-                break
-        phi = (p - 1) * (q - 1)
-        self.n = n
-        self.d = pow(self.e, -1, phi)
-        self.key_bytes = bits // 8
-        self.public_key_pem = _encode_spki_pem(self.n, self.e)
-        self._nonce_ttl = nonce_ttl_seconds
-        self._nonces: dict[str, float] = {}
-        self._lock = threading.Lock()
-
-    def issue_challenge(self) -> dict[str, str]:
-        nonce = secrets.token_urlsafe(18)
-        now = time.time()
-        with self._lock:
-            expired = [k for k, exp in self._nonces.items() if exp < now]
-            for k in expired:
-                del self._nonces[k]
-            self._nonces[nonce] = now + self._nonce_ttl
-        return {
-            "publicKey": self.public_key_pem,
-            "nonce": nonce,
-        }
-
-    def decrypt_payment_password(self, encrypted_payload: str) -> str:
-        if not isinstance(encrypted_payload, str) or not encrypted_payload.startswith("__RSA__"):
-            raise ZzuNativeError(1, "消费密码必须加密传输", kind="invalid_input")
-        try:
-            cipher_bytes = base64.b64decode(encrypted_payload[7:], validate=True)
-        except Exception as exc:
-            raise ZzuNativeError(1, f"消费密码密文编码无效: {exc}", kind="invalid_input") from exc
-        if len(cipher_bytes) != self.key_bytes:
-            raise ZzuNativeError(1, "消费密码密文长度无效", kind="invalid_input")
-
-        c_int = int.from_bytes(cipher_bytes, "big")
-        if c_int >= self.n:
-            raise ZzuNativeError(1, "消费密码密文超出模数范围", kind="invalid_input")
-
-        em = pow(c_int, self.d, self.n).to_bytes(self.key_bytes, "big")
-        if len(em) < 11 or em[0] != 0x00 or em[1] != 0x02:
-            raise ZzuNativeError(1, "消费密码解密失败", kind="crypto")
-        try:
-            sep = em.index(0x00, 2)
-        except ValueError as exc:
-            raise ZzuNativeError(1, "消费密码填充无效", kind="crypto") from exc
-        if sep < 10:
-            raise ZzuNativeError(1, "消费密码填充长度不足", kind="crypto")
-
-        plaintext = em[sep + 1 :].decode("utf-8", errors="strict")
-        try:
-            payload = json.loads(plaintext)
-        except json.JSONDecodeError as exc:
-            raise ZzuNativeError(1, "消费密码明文格式无效", kind="crypto") from exc
-
-        nonce = str(payload.get("nonce") or "")
-        payment_password = str(payload.get("paymentPassword") or "")
-        if not nonce or not payment_password:
-            raise ZzuNativeError(1, "消费密码或防重放凭证缺失", kind="invalid_input")
-
-        now = time.time()
-        with self._lock:
-            exp = self._nonces.pop(nonce, None)
-        if exp is None or exp < now:
-            raise ZzuNativeError(1, "支付加密凭证已过期或已使用，请重试", kind="invalid_input")
-        return payment_password
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def _ensure_rsa_ciphertext(value: Any, field_name: str) -> str:
     text = str(value or "").strip()
     if not text.startswith("__RSA__") or len(text) < 24:
         raise ZzuNativeError(1, f"{field_name} 必须使用统一认证公钥在客户端加密", kind="invalid_input")
+    return text
+
+
+def _ensure_sm2_hex(value: Any, field_name: str) -> str:
+    text = str(value or "").strip().lower()
+    if len(text) < 194 or (len(text) % 2) != 0:
+        raise ZzuNativeError(1, f"{field_name} 必须为客户端 SM2 密文", kind="invalid_input")
+    try:
+        bytes.fromhex(text)
+    except ValueError as exc:
+        raise ZzuNativeError(1, f"{field_name} 不是有效的十六进制密文", kind="invalid_input") from exc
     return text
 
 
@@ -365,3 +233,169 @@ class ZzuCasUpstream:
             "userToken": user_token,
             "refreshToken": refresh_token,
         }
+
+
+class ZzuEcardUpstream:
+    """Direct HTTP client forwarding client-side SM2-encrypted Ecard payments without plaintext."""
+
+    def __init__(self, base_url: str = ECARD_URL) -> None:
+        self._base_url = base_url.rstrip("/")
+
+    def exchange_access_token(self, cas_user_token: str) -> str:
+        open_url = (
+            f"{self._base_url}/auth/host/open?"
+            + urllib.parse.urlencode({"host": "11", "org": "2", "token": cas_user_token})
+        )
+        req = urllib.request.Request(open_url, method="GET")
+        location = ""
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=12) as resp:
+                if 300 <= resp.status < 400:
+                    location = str(resp.headers.get("Location") or "").strip()
+        except urllib.error.HTTPError as err:
+            with err:
+                if 300 <= err.code < 400:
+                    location = str(err.headers.get("Location") or "").strip()
+                else:
+                    raise ZzuNativeError(3, f"校园卡认证跳转失败 (HTTP {err.code})", kind="http") from err
+        except Exception as exc:
+            raise ZzuNativeError(4, f"校园卡认证网络异常: {exc}", kind="transport") from exc
+
+        if not location:
+            raise ZzuNativeError(4, "校园卡响应缺少 Location 跳转头", kind="decode")
+
+        redirect_url = urllib.parse.urljoin(open_url, location)
+        tid_list = urllib.parse.parse_qs(urllib.parse.urlparse(redirect_url).query).get("tid")
+        tid = tid_list[0].strip() if tid_list else ""
+        if not tid:
+            raise ZzuNativeError(4, "校园卡重定向缺少 tid", kind="decode")
+
+        data = self._ecard_post_json(
+            f"{self._base_url}/auth/getToken",
+            json_body={"tid": tid},
+        )
+        result_data = self._require_ecard_success(data)
+        if not isinstance(result_data, dict):
+            raise ZzuNativeError(4, "校园卡令牌响应格式无效", kind="decode")
+        access_token = str(result_data.get("accessToken") or "").strip()
+        if not access_token:
+            raise ZzuNativeError(4, "校园卡 accessToken 为空", kind="decode")
+        return access_token
+
+    def get_pay_challenge(self, access_token: str) -> dict[str, Any]:
+        enc_resp = self._ecard_post_json(
+            f"{self._base_url}/auth/getEncrypt",
+            headers={"Authorization": access_token},
+            json_body={"protocolVersion": 2},
+        )
+        enc_data = self._require_ecard_success(enc_resp)
+        if not isinstance(enc_data, dict):
+            raise ZzuNativeError(4, "校园卡加密配置响应无效", kind="decode")
+
+        raw_id = enc_data.get("id")
+        if isinstance(raw_id, bool) or raw_id is None or str(raw_id).strip() == "":
+            raise ZzuNativeError(4, "校园卡加密配置缺少有效的 id", kind="decode")
+        encrypt_id = str(raw_id)
+        sm2_public_key = str(enc_data.get("publicKey") or "").strip()
+        if not sm2_public_key:
+            raise ZzuNativeError(4, "校园卡加密配置缺少 SM2 公钥", kind="decode")
+
+        dt_str = datetime.now(_SHANGHAI_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        tx_resp = self._ecard_post_json(
+            f"{self._base_url}/consume/transaction",
+            headers={"Authorization": access_token},
+            json_body={"datetime": dt_str},
+        )
+        tx_id = self._require_ecard_success(tx_resp)
+        if not isinstance(tx_id, str) or not tx_id.strip():
+            raise ZzuNativeError(4, "扣款交易号为空", kind="decode")
+
+        return {
+            "encryptId": encrypt_id,
+            "sm2PublicKey": sm2_public_key,
+            "transactionId": tx_id.strip(),
+            "timestampMs": int(time.time() * 1000),
+        }
+
+    def submit_encrypted_pay(
+        self,
+        access_token: str,
+        encrypt_id: str,
+        transaction_id: str,
+        enc_params: str,
+        enc_sm4_key: str,
+    ) -> dict[str, Any]:
+        clean_id = str(encrypt_id or "").strip()
+        clean_tx = str(transaction_id or "").strip()
+        if not clean_id or not clean_tx:
+            raise ZzuNativeError(1, "缺少加密会话标识或交易号", kind="invalid_input")
+        params_hex = _ensure_sm2_hex(enc_params, "params")
+        sm4_hex = _ensure_sm2_hex(enc_sm4_key, "sm4Key")
+
+        try:
+            raw_resp = self._ecard_post_json(
+                f"{self._base_url}/utilities/pay",
+                headers={
+                    "Authorization": access_token,
+                    "transactionId": clean_tx,
+                },
+                json_body={
+                    "id": clean_id,
+                    "params": params_hex,
+                    "sm4Key": sm4_hex,
+                },
+            )
+            return {
+                "ok": True,
+                "rawResponse": raw_resp,
+            }
+        except ZzuNativeError as exc:
+            classification = "rejected" if exc.is_rejected else "unconfirmed"
+            return {
+                "ok": False,
+                "classification": classification,
+                "status": exc.status,
+                "message": exc.message,
+            }
+
+    def _ecard_post_json(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: dict[str, Any],
+    ) -> dict[str, Any]:
+        req_headers = {"Content-Type": "application/json"}
+        if headers:
+            req_headers.update(headers)
+        data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw_text = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as err:
+            with err:
+                raw_err = err.read().decode("utf-8", errors="replace")
+            msg = _extract_error_message(raw_err, f"HTTP {err.code}")
+            raise ZzuNativeError(3, f"校园卡请求失败 ({msg})", kind="http") from err
+        except TimeoutError as exc:
+            raise ZzuNativeError(12, "连接校园卡服务超时", kind="timeout") from exc
+        except Exception as exc:
+            raise ZzuNativeError(4, f"校园卡网络异常: {exc}", kind="transport") from exc
+
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise ZzuNativeError(4, "校园卡响应不是有效的 JSON", kind="decode") from exc
+        if not isinstance(parsed, dict):
+            raise ZzuNativeError(4, "校园卡响应结构无效", kind="decode")
+        return parsed
+
+    def _require_ecard_success(self, payload: dict[str, Any]) -> Any:
+        success = payload.get("success")
+        if success is True:
+            return payload.get("resultData")
+        if success is False:
+            msg = _extract_error_message(json.dumps(payload, ensure_ascii=False), "校园卡业务处理失败")
+            raise ZzuNativeError(6, msg, kind="remote")
+        raise ZzuNativeError(4, "校园卡响应缺少有效的 success 字段", kind="decode")
