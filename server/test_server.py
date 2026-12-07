@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import secrets
 import threading
 import unittest
 import urllib.error
@@ -11,7 +13,46 @@ from http.server import ThreadingHTTPServer
 from typing import Any
 
 from app import BackendService, create_http_handler, location_parent_from_path, normalize_timetable
+from cas_proxy import PayCipherBox
 from zzu_native import LibZzuLibrary, ZzuNativeError
+
+
+def _parse_spki_n_e(pem: str) -> tuple[int, int]:
+    b64 = "".join(line for line in pem.splitlines() if "-----" not in line)
+    der = base64.b64decode(b64)
+
+    def read_tlv(buf: bytes, idx: int) -> tuple[int, int, int]:
+        tag = buf[idx]
+        idx += 1
+        length = buf[idx]
+        idx += 1
+        if length & 0x80:
+            n_bytes = length & 0x7F
+            length = int.from_bytes(buf[idx : idx + n_bytes], "big")
+            idx += n_bytes
+        return tag, idx, idx + length
+
+    _, spki_s, _ = read_tlv(der, 0)
+    _, _, alg_e = read_tlv(der, spki_s)
+    _, bs_s, _ = read_tlv(der, alg_e)
+    _, rsa_s, _ = read_tlv(der, bs_s + 1)
+    _, n_s, n_e = read_tlv(der, rsa_s)
+    _, e_s, e_e = read_tlv(der, n_e)
+    return int.from_bytes(der[n_s:n_e], "big"), int.from_bytes(der[e_s:e_e], "big")
+
+
+def _rsa_encrypt_pkcs1(pem: str, text: str) -> str:
+    n, e = _parse_spki_n_e(pem)
+    k = (n.bit_length() + 7) // 8
+    msg = text.encode("utf-8")
+    ps_len = k - len(msg) - 3
+    ps = bytearray()
+    while len(ps) < ps_len:
+        b = secrets.randbelow(255) + 1
+        ps.append(b)
+    em = b"\x00\x02" + bytes(ps) + b"\x00" + msg
+    c = pow(int.from_bytes(em, "big"), e, n).to_bytes(k, "big")
+    return "__RSA__" + base64.b64encode(c).decode("ascii")
 
 
 class _MockSubClient:
@@ -31,10 +72,14 @@ class _MockCasClient:
         self.require_mfa = require_mfa
         self.authenticated = False
         self.mfa_verified = False
+        self.has_tokens = False
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         p = params or {}
         if method == "login":
+            if self.has_tokens:
+                self.authenticated = True
+                return None
             if self.require_mfa and not self.mfa_verified:
                 raise ZzuNativeError(5, "需要完成 MFA 验证", kind="mfa_required")
             self.authenticated = True
@@ -68,7 +113,7 @@ class _MockCasClient:
         if method == "tokens":
             return {"userToken": "UT-MOCK-TOKEN", "refreshToken": "RT-MOCK-TOKEN"}
         if method == "set_tokens":
-            self.authenticated = True
+            self.has_tokens = True
             return None
         if method == "service_sso_url":
             return f"https://cas.s.zzu.edu.cn/login?service={p.get('service', '')}"
@@ -175,6 +220,33 @@ class _MockRuntime:
         return _MockCasClient(require_mfa=self.require_mfa)
 
 
+class _MockCasUpstream:
+    def __init__(self, require_mfa: bool = True) -> None:
+        self.require_mfa = require_mfa
+        self.box = PayCipherBox(bits=2048)
+
+    def get_public_key(self) -> str:
+        return self.box.public_key_pem
+
+    def detect_mfa(self, enc_u: str, enc_p: str, _device_id: str) -> dict[str, Any]:
+        assert enc_u.startswith("__RSA__") and enc_p.startswith("__RSA__")
+        return {"state": "mock-mfa-state", "need": self.require_mfa, "canUseSms": True}
+
+    def init_sms(self, _state: str) -> dict[str, Any]:
+        return {"gid": "mock-gid", "securePhone": "138****5678", "attestUrl": "https://cas.s.zzu.edu.cn/attest"}
+
+    def send_sms(self, _attest_url: str, _gid: str) -> None:
+        return None
+
+    def verify_sms(self, _attest_url: str, _gid: str, code: str) -> None:
+        if code != "123456":
+            raise ZzuNativeError(5, "短信验证码错误", kind="mfa_verification_failed")
+
+    def password_login(self, enc_u: str, enc_p: str, _device_id: str, _mfa_state: str) -> dict[str, str]:
+        assert enc_u.startswith("__RSA__") and enc_p.startswith("__RSA__")
+        return {"userToken": "UT-MOCK-TOKEN", "refreshToken": "RT-MOCK-TOKEN"}
+
+
 class NativeLibraryTests(unittest.TestCase):
     def test_native_c_abi_and_helpers(self) -> None:
         lib = LibZzuLibrary()
@@ -233,10 +305,27 @@ class DomainHelpersTests(unittest.TestCase):
         self.assertEqual(data["entries"][1]["date"], "2026-09-22")
 
 
+class CryptoHelpersTests(unittest.TestCase):
+    def test_pay_cipher_box_roundtrip_and_anti_replay(self) -> None:
+        box = PayCipherBox(bits=2048)
+        challenge = box.issue_challenge()
+        cipher = _rsa_encrypt_pkcs1(
+            challenge["publicKey"],
+            json.dumps({"nonce": challenge["nonce"], "paymentPassword": "654321"}),
+        )
+        self.assertEqual(box.decrypt_payment_password(cipher), "654321")
+        with self.assertRaises(ZzuNativeError):
+            box.decrypt_payment_password(cipher)
+
+
 class HttpProxyIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.rt = _MockRuntime(require_mfa=True)
-        self.service = BackendService(runtime_factory=lambda: self.rt)
+        self.upstream = _MockCasUpstream(require_mfa=True)
+        self.service = BackendService(
+            runtime_factory=lambda: self.rt,
+            cas_upstream=self.upstream,  # type: ignore[arg-type]
+        )
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), create_http_handler(self.service))
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -257,14 +346,40 @@ class HttpProxyIntegrationTests(unittest.TestCase):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
-            return err.code, json.loads(err.read().decode("utf-8"))
+            with err:
+                return err.code, json.loads(err.read().decode("utf-8"))
+
+    def _encrypt_pay(self, pay_pwd: str) -> str:
+        code, ch = self._req("GET", "/api/v1/ecard/pay-public-key")
+        self.assertEqual(code, 200)
+        return _rsa_encrypt_pkcs1(
+            ch["publicKey"],
+            json.dumps({"nonce": ch["nonce"], "paymentPassword": pay_pwd}),
+        )
 
     def test_mfa_login_home_eas_ecard_and_error_classification(self) -> None:
         code, health = self._req("GET", "/health")
         self.assertEqual(code, 200)
         self.assertTrue(health["ok"])
 
-        code, login_res = self._req("POST", "/api/v1/auth/login", {"username": "202300010001", "password": "secret"})
+        code, bad_plain = self._req("POST", "/api/v1/auth/login", {"username": "202300010001", "password": "secret"})
+        self.assertEqual(code, 400)
+
+        code, key_res = self._req("GET", "/api/v1/auth/cas-public-key")
+        self.assertEqual(code, 200)
+        cas_pem = key_res["publicKey"]
+
+        code, login_res = self._req(
+            "POST",
+            "/api/v1/auth/login",
+            {
+                "accountHint": "202300010001",
+                "detectUsername": _rsa_encrypt_pkcs1(cas_pem, "202300010001"),
+                "detectPassword": _rsa_encrypt_pkcs1(cas_pem, "secret"),
+                "loginUsername": _rsa_encrypt_pkcs1(cas_pem, "202300010001"),
+                "loginPassword": _rsa_encrypt_pkcs1(cas_pem, "secret"),
+            },
+        )
         self.assertEqual(code, 200)
         self.assertEqual(login_res["status"], "mfa_required")
         sid = login_res["sessionId"]
@@ -284,10 +399,18 @@ class HttpProxyIntegrationTests(unittest.TestCase):
         self.assertEqual(len(summary["timetable"]["entries"]), 2)
         self.assertEqual(summary["timetable"]["entries"][0]["title"], "数据结构与算法")
 
-        code, rejected = self._req(
+        code, plain_pay_reject = self._req(
             "POST",
             "/api/v1/ecard/recharge",
             {"room": "c1-b2--f3-r4", "amount": 50, "paymentPassword": "000000"},
+            sid=sid,
+        )
+        self.assertEqual(code, 400)
+
+        code, rejected = self._req(
+            "POST",
+            "/api/v1/ecard/recharge",
+            {"room": "c1-b2--f3-r4", "amount": 50, "encryptedPayment": self._encrypt_pay("000000")},
             sid=sid,
         )
         self.assertEqual(code, 200)
@@ -297,7 +420,7 @@ class HttpProxyIntegrationTests(unittest.TestCase):
         code, unconfirmed = self._req(
             "POST",
             "/api/v1/ecard/recharge",
-            {"room": "timeout-room", "amount": 50, "paymentPassword": "111111"},
+            {"room": "timeout-room", "amount": 50, "encryptedPayment": self._encrypt_pay("111111")},
             sid=sid,
         )
         self.assertEqual(code, 200)

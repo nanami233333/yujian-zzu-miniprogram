@@ -7,6 +7,7 @@ import {
   TimetableData,
   UserProfile,
 } from '../types/campus'
+import { rsaEncryptToCasFormat } from '../utils/rsa'
 import { API_BASE_URL, getStoredSession } from '../utils/storage'
 
 export class ApiRequestError extends Error {
@@ -78,14 +79,39 @@ export interface LoginResponse {
   }
 }
 
-export function loginAccount(
+let cachedCasPublicKey = ''
+let cachedCasPublicKeyAt = 0
+
+export function fetchCasPublicKey(): Promise<{ publicKey: string }> {
+  const now = Date.now()
+  if (cachedCasPublicKey && now - cachedCasPublicKeyAt < 300000) {
+    return Promise.resolve({ publicKey: cachedCasPublicKey })
+  }
+  return requestJson<{ publicKey: string }>('GET', '/api/v1/auth/cas-public-key').then((res) => {
+    if (res && res.publicKey) {
+      cachedCasPublicKey = res.publicKey
+      cachedCasPublicKeyAt = Date.now()
+    }
+    return res
+  })
+}
+
+export async function loginAccount(
   username: string,
   password: string,
   deviceId?: string
 ): Promise<LoginResponse> {
+  const keyRes = await fetchCasPublicKey()
+  const detectUsername = await rsaEncryptToCasFormat(keyRes.publicKey, username)
+  const detectPassword = await rsaEncryptToCasFormat(keyRes.publicKey, password)
+  const loginUsername = await rsaEncryptToCasFormat(keyRes.publicKey, username)
+  const loginPassword = await rsaEncryptToCasFormat(keyRes.publicKey, password)
   return requestJson<LoginResponse>('POST', '/api/v1/auth/login', {
-    username,
-    password,
+    accountHint: username,
+    detectUsername,
+    detectPassword,
+    loginUsername,
+    loginPassword,
     deviceId: deviceId || '',
   })
 }
@@ -155,15 +181,24 @@ export function fetchRemainingEnergy(room: string): Promise<{ room: string; ener
   return requestJson('POST', '/api/v1/ecard/remaining-energy', { room })
 }
 
-export function submitElectricityRecharge(
+export async function submitElectricityRecharge(
   room: string,
   amount: number,
   paymentPassword: string
 ): Promise<RechargeResult> {
+  const keyRes = await requestJson<{ publicKey: string; nonce: string }>(
+    'GET',
+    '/api/v1/ecard/pay-public-key'
+  )
+  const payloadText = JSON.stringify({
+    nonce: keyRes.nonce,
+    paymentPassword,
+  })
+  const encryptedPayment = await rsaEncryptToCasFormat(keyRes.publicKey, payloadText)
   return requestJson<RechargeResult>('POST', '/api/v1/ecard/recharge', {
     room,
     amount,
-    paymentPassword,
+    encryptedPayment,
   })
 }
 

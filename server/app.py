@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from cas_proxy import PayCipherBox, ZzuCasUpstream
 from zzu_native import LibZzuLibrary, ZzuNativeError
 
 SESSION_TTL_SECONDS = int(os.environ.get("ZZU_SESSION_TTL", "7200"))
@@ -301,6 +302,8 @@ class SessionRecord:
         self.last_used_at = time.time()
 
     def get_eas(self) -> Any:
+        if self.cas is None:
+            raise ZzuNativeError(5, "尚未完成登录验证", kind="authentication")
         if self._eas is None:
             self._eas = self.cas.create_eas()
             if not self._eas.call("is_logged_in"):
@@ -308,6 +311,8 @@ class SessionRecord:
         return self._eas
 
     def get_ecard(self) -> Any:
+        if self.cas is None:
+            raise ZzuNativeError(5, "尚未完成登录验证", kind="authentication")
         if self._ecard is None:
             self._ecard = self.cas.create_ecard()
             if not self._ecard.call("is_logged_in"):
@@ -324,14 +329,22 @@ class SessionRecord:
         self._eas = None
         self._ecard = None
         self._mail = None
+        self.cas = None
 
 
 class BackendService:
     """Core service layer backing the HTTP API."""
 
-    def __init__(self, library: LibZzuLibrary | None = None, runtime_factory: Callable[[], Any] | None = None) -> None:
+    def __init__(
+        self,
+        library: LibZzuLibrary | None = None,
+        runtime_factory: Callable[[], Any] | None = None,
+        cas_upstream: ZzuCasUpstream | None = None,
+    ) -> None:
         self._library = library
         self._runtime_factory = runtime_factory
+        self._cas_upstream = cas_upstream or ZzuCasUpstream()
+        self._pay_box = PayCipherBox()
         self._runtime: Any = None
         self._sessions: dict[str, SessionRecord] = {}
         self._lock = threading.Lock()
@@ -400,7 +413,26 @@ class BackendService:
         rec.touch()
         return rec
 
+    def cas_public_key(self) -> dict[str, str]:
+        return {"publicKey": self._cas_upstream.get_public_key()}
+
+    def pay_public_key(self) -> dict[str, str]:
+        return self._pay_box.issue_challenge()
+
+    def _activate_cas_with_tokens(self, rec: SessionRecord, tokens: dict[str, str]) -> None:
+        rt = self._ensure_runtime()
+        cas = rt.create_cas({"account": rec.username, "password": "", "deviceId": rec.device_id})
+        try:
+            cas.call("set_tokens", tokens)
+            cas.call("login")
+        except Exception:
+            cas.close()
+            raise
+        rec.cas = cas
+
     def _finish_auth_payload(self, rec: SessionRecord) -> dict[str, Any]:
+        if rec.cas is None:
+            raise ZzuNativeError(5, "尚未完成登录验证", kind="authentication")
         user_info = rec.cas.call("user_info") or {}
         if isinstance(user_info, dict) and rec.username and not user_info.get("uid"):
             user_info.setdefault("uid", rec.username)
@@ -415,53 +447,48 @@ class BackendService:
         }
 
     def login(self, body: dict[str, Any]) -> dict[str, Any]:
-        username = str(body.get("username") or "").strip()
-        password = str(body.get("password") or "")
+        if body.get("password"):
+            raise ZzuNativeError(1, "禁止明文传输密码，请先用统一认证公钥加密", kind="invalid_input")
+        detect_u = str(body.get("detectUsername") or "").strip()
+        detect_p = str(body.get("detectPassword") or "").strip()
+        login_u = str(body.get("loginUsername") or "").strip()
+        login_p = str(body.get("loginPassword") or "").strip()
+        account_hint = str(body.get("accountHint") or body.get("username") or "").strip()
         device_id = str(body.get("deviceId") or "").strip() or uuid.uuid4().hex
-        if not username or not password:
-            raise ZzuNativeError(1, "学号和密码不能为空", kind="invalid_input")
+        for label, val in (
+            ("detectUsername", detect_u),
+            ("detectPassword", detect_p),
+            ("loginUsername", login_u),
+            ("loginPassword", login_p),
+        ):
+            if not val.startswith("__RSA__"):
+                raise ZzuNativeError(1, f"缺少客户端加密凭证 ({label})", kind="invalid_input")
 
-        rt = self._ensure_runtime()
-        cas = rt.create_cas(
-            {
-                "account": username,
-                "password": password,
-                "deviceId": device_id,
-            }
-        )
-        rec = self._new_session(cas, device_id=device_id, username=username)
+        rec = self._new_session(cas=None, device_id=device_id, username=account_hint)
         try:
-            try:
-                cas.call("login")
-            except ZzuNativeError as exc:
-                is_mfa = exc.status == 5 and (
-                    exc.kind == "mfa_required"
-                    or "mfa" in exc.kind.lower()
-                    or "mfa" in exc.message.lower()
-                )
-                if not is_mfa:
-                    raise
-                prep = cas.call("prepare_sms") or {}
-                rec.mfa_state = {"prepare": prep}
+            det = self._cas_upstream.detect_mfa(detect_u, detect_p, device_id)
+            if det.get("need"):
+                if not det.get("canUseSms"):
+                    raise ZzuNativeError(5, "当前账号需要多因素认证但未开启手机短信验证", kind="invalid_mfa_state")
+                sms_init = self._cas_upstream.init_sms(det["state"])
+                rec.mfa_state = {
+                    "state": det["state"],
+                    "gid": sms_init["gid"],
+                    "securePhone": sms_init["securePhone"],
+                    "attestUrl": sms_init["attestUrl"],
+                    "loginUsername": login_u,
+                    "loginPassword": login_p,
+                    "isSmsSent": False,
+                }
                 return {
                     "status": "mfa_required",
                     "sessionId": rec.session_id,
                     "deviceId": rec.device_id,
-                    "mfa": rec.mfa_state,
+                    "mfa": {"prepare": {"securePhone": sms_init["securePhone"]}},
                 }
 
-            mfa_info = cas.call("detect_mfa") or {}
-            if isinstance(mfa_info, dict) and mfa_info.get("isRequired") and not mfa_info.get("isVerified"):
-                prep = cas.call("prepare_sms") or {}
-                rec.mfa_state = {"detect": mfa_info, "prepare": prep}
-                return {
-                    "status": "mfa_required",
-                    "sessionId": rec.session_id,
-                    "deviceId": rec.device_id,
-                    "mfa": rec.mfa_state,
-                }
-            if not cas.call("is_logged_in"):
-                raise ZzuNativeError(5, "登录未完成，请检查学号或密码", kind="authentication")
+            tokens = self._cas_upstream.password_login(login_u, login_p, device_id, det["state"])
+            self._activate_cas_with_tokens(rec, tokens)
             return self._finish_auth_payload(rec)
         except Exception:
             if not rec.mfa_state:
@@ -471,8 +498,12 @@ class BackendService:
     def send_sms(self, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.get_session(str(body.get("sessionId") or ""))
         with rec.lock:
-            result = rec.cas.call("send_sms") or {}
-            return {"ok": True, "result": result}
+            mfa = rec.mfa_state
+            if not mfa or not mfa.get("gid"):
+                raise ZzuNativeError(5, "当前会话不存在待发送的短信验证", kind="invalid_mfa_state")
+            self._cas_upstream.send_sms(str(mfa["attestUrl"]), str(mfa["gid"]))
+            mfa["isSmsSent"] = True
+            return {"ok": True, "result": {"securePhone": mfa.get("securePhone")}}
 
     def verify_sms(self, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.get_session(str(body.get("sessionId") or ""))
@@ -481,9 +512,19 @@ class BackendService:
         if not code:
             raise ZzuNativeError(1, "请输入短信验证码", kind="invalid_input")
         with rec.lock:
-            rec.cas.call("verify_sms", {"code": code})
-            rec.cas.call("login")
-            if trust_device:
+            mfa = rec.mfa_state
+            if not mfa or not mfa.get("gid") or not mfa.get("isSmsSent"):
+                raise ZzuNativeError(5, "请先点击发送短信验证码", kind="invalid_mfa_state")
+            self._cas_upstream.verify_sms(str(mfa["attestUrl"]), str(mfa["gid"]), code)
+            tokens = self._cas_upstream.password_login(
+                str(mfa["loginUsername"]),
+                str(mfa["loginPassword"]),
+                rec.device_id,
+                str(mfa["state"]),
+            )
+            rec.mfa_state = {}
+            self._activate_cas_with_tokens(rec, tokens)
+            if trust_device and rec.cas is not None:
                 try:
                     rec.cas.call("set_device_trust", {"deviceId": rec.device_id, "isTrusted": True})
                 except ZzuNativeError:
@@ -502,6 +543,7 @@ class BackendService:
         rec = self._new_session(cas, device_id=device_id, username=username)
         try:
             cas.call("set_tokens", tokens)
+            cas.call("login")
             if not cas.call("is_logged_in"):
                 raise ZzuNativeError(5, "本地凭证已失效，请重新登录", kind="authentication")
             return self._finish_auth_payload(rec)
@@ -513,10 +555,11 @@ class BackendService:
         with self._lock:
             rec = self._sessions.pop(session_id, None)
         if rec is not None:
-            try:
-                rec.cas.call("logout")
-            except Exception:
-                pass
+            if rec.cas is not None:
+                try:
+                    rec.cas.call("logout")
+                except Exception:
+                    pass
             rec.close()
         return {"ok": True}
 
@@ -643,13 +686,17 @@ class BackendService:
     def ecard_recharge(self, session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         rec = self.get_session(session_id)
         room = str(body.get("room") or "").strip()
-        payment_password = str(body.get("paymentPassword") or "")
+        encrypted_payment = str(body.get("encryptedPayment") or "").strip()
         try:
             amount = int(body.get("amount") or 0)
         except (TypeError, ValueError):
             amount = 0
-        if not room or amount <= 0 or not payment_password:
+        if body.get("paymentPassword"):
+            raise ZzuNativeError(1, "禁止明文传输消费密码，请升级客户端", kind="invalid_input")
+        if not room or amount <= 0 or not encrypted_payment:
             raise ZzuNativeError(1, "请完整填写房间、充值金额和消费密码", kind="invalid_input")
+
+        payment_password = self._pay_box.decrypt_payment_password(encrypted_payment)
 
         with rec.lock:
             ecard = rec.get_ecard()
@@ -743,6 +790,12 @@ def create_http_handler(service: BackendService, api_token: str = "") -> type[Ba
                 self._send_json(401, {"error": "Unauthorized", "message": "无效的 API Token"})
                 return
             try:
+                if path == "/api/v1/auth/cas-public-key":
+                    self._send_json(200, service.cas_public_key())
+                    return
+                if path == "/api/v1/ecard/pay-public-key":
+                    self._send_json(200, service.pay_public_key())
+                    return
                 sid = self._session_id()
                 if path == "/api/v1/home/summary":
                     self._send_json(200, service.home_summary(sid))
