@@ -1,0 +1,232 @@
+.hero-card {
+  margin-bottom: 20rpx;
+}
+
+.hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.greeting {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.subline {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-top: 6rpx;
+}
+
+.mode-pill {
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.pill-demo {
+  background-color: rgba(230, 155, 0, 0.16);
+  color: #c77c00;
+}
+
+.pill-live {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.hero-meta {
+  display: flex;
+  align-items: center;
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--border);
+  font-size: 24rpx;
+  color: var(--text-sub);
+}
+
+.dot-sep {
+  margin: 0 12rpx;
+}
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+  border-radius: 22rpx;
+  background-color: var(--accent-soft);
+  border: 1rpx solid var(--border);
+}
+
+.demo-banner-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-right: 16rpx;
+}
+
+.demo-banner-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.demo-banner-sub {
+  font-size: 22rpx;
+  color: var(--text-sub);
+  margin-top: 4rpx;
+}
+
+.demo-banner-btn {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.bento-row {
+  display: flex;
+  gap: 20rpx;
+}
+
+.bento-item {
+  flex: 1;
+  padding: 24rpx;
+}
+
+.bento-label {
+  font-size: 24rpx;
+  color: var(--text-sub);
+}
+
+.bento-value-row {
+  display: flex;
+  align-items: baseline;
+  margin: 12rpx 0 8rpx;
+}
+
+.currency {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--accent);
+  margin-right: 6rpx;
+}
+
+.bento-num {
+  font-size: 42rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.unit {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-left: 8rpx;
+}
+
+.bento-empty {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin: 16rpx 0 10rpx;
+}
+
+.bento-foot {
+  font-size: 22rpx;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.course-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.course-card {
+  display: flex;
+  align-items: stretch;
+  padding: 22rpx 24rpx;
+}
+
+.course-stripe {
+  width: 8rpx;
+  border-radius: 6rpx;
+  background-color: var(--accent);
+  margin-right: 20rpx;
+  flex-shrink: 0;
+}
+
+.course-main {
+  flex: 1;
+}
+
+.course-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.course-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.exp-tag {
+  font-size: 20rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 87, 34, 0.14);
+  color: #e64a19;
+  flex-shrink: 0;
+}
+
+.course-meta-row {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--text-sub);
+}
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16rpx;
+}
+
+.quick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22rpx 12rpx;
+  border-radius: 24rpx;
+}
+
+.quick-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-bottom: 12rpx;
+}
+
+.quick-name {
+  font-size: 24rpx;
+  color: var(--text);
+  font-weight: 500;
+}

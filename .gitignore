@@ -1,0 +1,11 @@
+node_modules/
+miniprogram_npm/
+project.private.config.json
+server/native/
+server/__pycache__/
+**/__pycache__/
+*.pyc
+*.log
+.env
+.DS_Store
+Thumbs.db

@@ -1,0 +1,63 @@
+.header-card {
+  margin-bottom: 12rpx;
+}
+
+.header-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.header-sub {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-top: 8rpx;
+}
+
+.service-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.service-card {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 24rpx;
+}
+
+.svc-icon {
+  width: 78rpx;
+  height: 78rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 700;
+  margin-right: 22rpx;
+  flex-shrink: 0;
+}
+
+.svc-body {
+  flex: 1;
+}
+
+.svc-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.svc-sub {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-top: 4rpx;
+}
+
+.svc-arrow {
+  font-size: 34rpx;
+  color: var(--text-muted);
+  margin-left: 12rpx;
+}

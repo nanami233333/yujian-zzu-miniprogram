@@ -1,0 +1,57 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="login-hero card">
+    <view class="login-title">遇见郑大 · 账号接入</view>
+    <view class="login-desc">使用郑州大学统一身份认证登录，同步本人课表与校园卡数据，或使用本地演示模式预览</view>
+  </view>
+
+  <view wx:if="{{!mfaRequired}}" class="form-card card">
+    <view class="field-title">郑州大学统一身份认证</view>
+    <input
+      class="text-input"
+      placeholder="学号 / 教工号"
+      value="{{username}}"
+      bindinput="onUserInput"
+    />
+    <input
+      class="text-input"
+      style="margin-top: 16rpx;"
+      password
+      placeholder="统一认证密码"
+      value="{{password}}"
+      bindinput="onPasswordInput"
+    />
+    <button class="primary-btn" style="margin-top: 26rpx;" loading="{{submitting}}" bindtap="onLoginSubmit">
+      登录校园账号
+    </button>
+    <button class="secondary-btn" style="margin-top: 16rpx;" bindtap="onUseDemoMode">
+      使用本地演示模式预览
+    </button>
+  </view>
+
+  <view wx:else class="form-card card">
+    <view class="field-title">短信二次验证</view>
+    <view class="mfa-tip">检测到账号需要安全验证，手机号：{{maskedPhone || '已绑定手机'}}</view>
+    <view class="sms-row">
+      <input
+        class="text-input sms-input"
+        type="number"
+        placeholder="6位短信验证码"
+        value="{{smsCode}}"
+        bindinput="onSmsInput"
+      />
+      <view class="sms-send-btn {{countdown > 0 ? 'btn-disabled' : ''}}" bindtap="onSendSms">
+        {{countdown > 0 ? countdown + 's' : '发送验证码'}}
+      </view>
+    </view>
+    <view class="trust-row" bindtap="toggleTrust">
+      <switch checked="{{trustDevice}}" color="#3482FF" />
+      <text class="trust-label">信任当前设备（减少后续短信验证）</text>
+    </view>
+    <button class="primary-btn" style="margin-top: 22rpx;" loading="{{submitting}}" bindtap="onVerifySms">
+      完成验证并进入
+    </button>
+    <button class="secondary-btn" style="margin-top: 14rpx;" bindtap="resetMfa">
+      返回账号密码登录
+    </button>
+  </view>
+</view>

@@ -1,0 +1,54 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="profile-card card">
+    <view class="avatar">{{avatarText}}</view>
+    <view class="profile-info">
+      <view class="profile-name">{{userName}}</view>
+      <view class="profile-sub">{{userUid}} · {{userOrg}}</view>
+    </view>
+    <view class="badge">{{isDemo ? '演示模式' : '已认证'}}</view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">应用配置</text>
+  </view>
+
+  <view class="menu-card card">
+    <view class="menu-row" bindtap="goTheme">
+      <view>
+        <view class="menu-title">外观与配色</view>
+        <view class="menu-sub">深浅模式、莫奈取色与毛玻璃效果</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+
+    <view class="menu-row" bindtap="goLogin">
+      <view>
+        <view class="menu-title">校园账号管理</view>
+        <view class="menu-sub">{{accountMenuSub}}</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+
+    <view class="menu-row menu-row-last" bindtap="onClearCache">
+      <view>
+        <view class="menu-title">清理本地缓存</view>
+        <view class="menu-sub">清除缓存课表与一卡通余额后重新拉取</view>
+      </view>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">关于应用</text>
+  </view>
+
+  <view class="about-card card">
+    <view class="about-title">遇见郑大</view>
+    <view class="about-ver">版本 1.0.0</view>
+    <view class="about-desc">郑州大学校园日常助手，集今日课表、周视图课程表、宿舍电费、一卡通查询与校内事务入口于一体。</view>
+  </view>
+
+  <button wx:if="{{!isDemo}}" class="secondary-btn logout-btn" bindtap="onLogout">
+    退出登录并切换回演示模式
+  </button>
+</view>

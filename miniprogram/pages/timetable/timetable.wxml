@@ -1,0 +1,143 @@
+<view class="page-root timetable-page" style="{{themeStyle}}">
+  <view class="toolbar card">
+    <view class="toolbar-top">
+      <picker
+        mode="selector"
+        range="{{semesterNames}}"
+        value="{{selectedSemesterIdx}}"
+        bindchange="onSemesterChange"
+      >
+        <view class="semester-chip">
+          <text class="semester-text">{{currentSemesterTitle}}</text>
+          <text class="caret">▾</text>
+        </view>
+      </picker>
+      <view class="badge" bindtap="onJumpCurrentWeek">回到本周</view>
+    </view>
+
+    <view class="week-bar">
+      <view class="week-nav-btn" bindtap="onPrevWeek">‹ 上周</view>
+      <picker
+        mode="selector"
+        range="{{weekOptions}}"
+        value="{{selectedWeek - 1}}"
+        bindchange="onWeekPickerChange"
+      >
+        <view class="week-center">
+          <text class="week-title">第 {{selectedWeek}} 周</text>
+          <view class="week-sub-row">
+            <text class="week-count">{{weekCourses.length}} 节课</text>
+            <text wx:if="{{conflictSlotCount > 0}}" class="week-conflict-hint"> · {{conflictSlotCount}} 处冲突</text>
+          </view>
+        </view>
+      </picker>
+      <view class="week-nav-btn" bindtap="onNextWeek">下周 ›</view>
+    </view>
+  </view>
+
+  <view class="grid-card card">
+    <view class="day-header-row">
+      <view class="period-corner">节次</view>
+      <view
+        wx:for="{{weekDays}}"
+        wx:key="day"
+        class="day-head {{item.isToday ? 'day-head-today' : ''}}"
+      >
+        <text class="day-name">{{item.label}}</text>
+        <text wx:if="{{item.dateStr}}" class="day-date">{{item.dateStr}}</text>
+      </view>
+    </view>
+
+    <scroll-view scroll-y class="grid-scroll">
+      <view class="grid-body">
+        <view class="period-col">
+          <view wx:for="{{periods}}" wx:key="num" class="period-cell">
+            <text class="period-num">{{item.num}}</text>
+            <text class="period-time">{{item.start}}</text>
+          </view>
+        </view>
+
+        <view class="slots-canvas">
+          <view wx:for="{{periods}}" wx:key="num" class="row-line"></view>
+
+          <view
+            wx:for="{{gridBlocks}}"
+            wx:key="id"
+            class="slot-wrapper"
+            style="left: {{item.leftPct}}%; width: {{item.widthPct}}%; top: {{item.topRpx}}rpx; height: {{item.heightRpx}}rpx;"
+            data-id="{{item.id}}"
+            bindtap="onBlockTap"
+          >
+            <view
+              wx:if="{{item.conflictCount > 2}}"
+              class="stack-back stack-back-2"
+              style="border-color: {{item.underlayBorder}};"
+            ></view>
+            <view
+              wx:if="{{item.isConflict}}"
+              class="stack-back"
+              style="border-color: {{item.underlayBorder}};"
+            >
+              <view class="stack-back-tint" style="background-color: {{item.underlayBg}};"></view>
+            </view>
+
+            <view class="course-block {{item.isConflict ? 'course-block-stacked' : ''}}">
+              <view
+                class="block-tint"
+                style="background-color: {{item.primary.bgColor}}; border-left: 6rpx solid {{item.primary.borderColor}};"
+              >
+                <view wx:if="{{item.isConflict}}" class="conflict-badge">{{item.badgeText}}</view>
+                <view class="block-title" style="color: {{item.primary.textColor}};">{{item.primary.title}}</view>
+                <view class="block-loc" style="color: {{item.primary.textColor}};">{{item.primary.location}}</view>
+                <view wx:if="{{item.isConflict}}" class="block-extra">{{item.extraHint}}</view>
+                <view wx:if="{{item.showExperimentBadge}}" class="block-exp">实验</view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <view wx:if="{{selectedStack}}" class="detail-mask" bindtap="onCloseDetail">
+    <view class="detail-sheet card" catchtap="noop">
+      <view class="detail-header">
+        <text class="detail-title">{{selectedStack.isConflict ? '冲突课程堆叠（共 ' + selectedStack.conflictCount + ' 门）' : selectedStack.primary.title}}</text>
+        <text class="detail-close" bindtap="onCloseDetail">关闭</text>
+      </view>
+
+      <view wx:if="{{!selectedStack.isConflict}}">
+        <view class="detail-row">时间：{{selectedStack.primary.dayLabel}} 第{{selectedStack.primary.startPeriod}}-{{selectedStack.primary.endPeriod}}节（{{selectedStack.primary.timeRange}}）</view>
+        <view class="detail-row">地点：{{selectedStack.primary.location}}</view>
+        <view class="detail-row">教师：{{selectedStack.primary.teacher}}</view>
+        <view class="detail-row">周次：第 {{selectedStack.primary.week}} 周{{selectedStack.primary.isExperiment ? '（实验课程）' : ''}}</view>
+      </view>
+
+      <scroll-view wx:else scroll-y class="stack-detail-list">
+        <view
+          wx:for="{{selectedStack.courses}}"
+          wx:key="id"
+          class="stack-detail-card"
+          style="border-left: 8rpx solid {{item.borderColor}}; background-color: {{item.bgColor}};"
+        >
+          <view class="stack-card-head">
+            <view class="stack-card-title-wrap">
+              <text class="stack-card-title" style="color: {{item.textColor}};">{{item.title}}</text>
+              <text wx:if="{{item.isExperiment}}" class="stack-exp-tag">实验</text>
+            </view>
+            <view
+              class="stack-pin-btn {{item.id === selectedStack.primary.id ? 'stack-pin-active' : ''}}"
+              data-course-id="{{item.id}}"
+              bindtap="onPinStackCourse"
+            >
+              {{item.id === selectedStack.primary.id ? '当前封面' : '设为封面'}}
+            </view>
+          </view>
+          <view class="stack-card-row">时间：{{item.dayLabel}} 第{{item.startPeriod}}-{{item.endPeriod}}节（{{item.timeRange}}）</view>
+          <view class="stack-card-row">地点：{{item.location}}</view>
+          <view class="stack-card-row">教师：{{item.teacher}}</view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

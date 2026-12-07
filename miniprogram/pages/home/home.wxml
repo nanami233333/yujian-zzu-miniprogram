@@ -1,0 +1,105 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="hero-card card">
+    <view class="hero-top">
+      <view>
+        <view class="greeting">{{greeting}}，{{displayName}}</view>
+        <view class="subline">{{orgLine}}</view>
+      </view>
+      <view class="mode-pill {{isDemo ? 'pill-demo' : 'pill-live'}}" bindtap="onModeTap">
+        {{isDemo ? '演示模式' : '已认证'}}
+      </view>
+    </view>
+    <view class="hero-meta">
+      <text>{{todayLabel}}</text>
+      <text class="dot-sep">·</text>
+      <text>{{weekBadge}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{isDemo}}" class="demo-banner" bindtap="goLogin">
+    <view class="demo-banner-text">
+      <text class="demo-banner-title">当前处于本地演示数据模式</text>
+      <text class="demo-banner-sub">登录统一身份认证后，即可同步本人课表与宿舍电费</text>
+    </view>
+    <text class="demo-banner-btn">去登录 ›</text>
+  </view>
+
+  <view class="bento-row">
+    <view class="bento-item card" bindtap="onRefreshHome">
+      <view class="bento-label">一卡通余额</view>
+      <view class="bento-value-row">
+        <text class="currency">¥</text>
+        <text class="bento-num">{{balanceText}}</text>
+      </view>
+      <view class="bento-foot">{{loading ? '同步中...' : '下拉或点击刷新'}}</view>
+    </view>
+
+    <view class="bento-item card" bindtap="goElectricity">
+      <view class="bento-label">宿舍电费</view>
+      <view wx:if="{{hasMeters}}" class="bento-value-row">
+        <text class="bento-num">{{pinnedEnergyText}}</text>
+        <text class="unit">度</text>
+      </view>
+      <view wx:else class="bento-empty">未绑定房间</view>
+      <view class="bento-foot">{{hasMeters ? pinnedRoomLabel : '点击绑定宿舍电表'}}</view>
+    </view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">今日课程 ({{todayCourses.length}})</text>
+    <text class="section-action" bindtap="goTimetable">完整课表 ›</text>
+  </view>
+
+  <view wx:if="{{todayCourses.length > 0}}" class="course-list">
+    <view
+      wx:for="{{todayCourses}}"
+      wx:key="id"
+      class="course-card card"
+      data-index="{{index}}"
+      bindtap="onCourseTap"
+    >
+      <view class="course-stripe"></view>
+      <view class="course-main">
+        <view class="course-title-row">
+          <text class="course-title">{{item.title}}</text>
+          <text wx:if="{{item.isExperiment}}" class="exp-tag">实验</text>
+        </view>
+        <view class="course-meta-row">
+          <text class="course-time">{{item.timeRange}} · {{item.periodLabel}}</text>
+        </view>
+        <view class="course-meta-row">
+          <text class="course-loc">{{item.location}} · {{item.teacher}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:else class="card empty-box">
+    <view class="empty-title">今天没有排课</view>
+    <view class="empty-sub">好好休息，或去「课程表」查看本周全部课程安排</view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">常用直达</text>
+    <text class="section-action" bindtap="goServices">全部服务 ›</text>
+  </view>
+
+  <view class="quick-grid">
+    <view class="quick-item card" bindtap="goElectricity">
+      <view class="quick-icon" style="background-color: #2EB85C;">电</view>
+      <text class="quick-name">宿舍购电</text>
+    </view>
+    <view class="quick-item card" bindtap="goEas">
+      <view class="quick-icon" style="background-color: #3482FF;">教</view>
+      <text class="quick-name">本科教务</text>
+    </view>
+    <view class="quick-item card" bindtap="goTimetable">
+      <view class="quick-icon" style="background-color: #7C4DFF;">表</view>
+      <text class="quick-name">本周课表</text>
+    </view>
+    <view class="quick-item card" bindtap="goSettings">
+      <view class="quick-icon" style="background-color: #FF5722;">设</view>
+      <text class="quick-name">个性外观</text>
+    </view>
+  </view>
+</view>

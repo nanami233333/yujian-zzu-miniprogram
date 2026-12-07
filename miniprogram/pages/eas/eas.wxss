@@ -1,0 +1,63 @@
+.intro {
+  margin-bottom: 10rpx;
+}
+
+.intro-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.intro-sub {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-top: 8rpx;
+}
+
+.eas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.eas-row {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 24rpx;
+}
+
+.eas-badge {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 18rpx;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 700;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+}
+
+.eas-info {
+  flex: 1;
+}
+
+.eas-name {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.eas-desc {
+  font-size: 22rpx;
+  color: var(--text-sub);
+  margin-top: 4rpx;
+}
+
+.eas-arrow {
+  font-size: 32rpx;
+  color: var(--text-muted);
+}

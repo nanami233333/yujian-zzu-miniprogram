@@ -1,0 +1,72 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="preview-card card-glass">
+    <view class="preview-top">
+      <text class="preview-title">遇见郑大 · 实时预览</text>
+      <text class="badge">主题效果</text>
+    </view>
+    <view class="preview-sub">根据所选浅深色调与主题强调色即时应用到所有页面组件</view>
+    <view class="preview-btn-row">
+      <view class="primary-btn preview-cta">主要按钮样式</view>
+    </view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">深浅主题模式</text>
+  </view>
+
+  <view class="card mode-row">
+    <view
+      wx:for="{{modeOptions}}"
+      wx:key="value"
+      class="mode-chip {{settings.mode === item.value ? 'mode-chip-active' : ''}}"
+      data-mode="{{item.value}}"
+      bindtap="onSelectMode"
+    >
+      {{item.label}}
+    </view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">主题强调色</text>
+  </view>
+
+  <view class="card">
+    <view class="switch-row">
+      <view>
+        <view class="switch-title">开启动态强调色</view>
+        <view class="switch-sub">关闭后将统一使用经典湖畔蓝主题色</view>
+      </view>
+      <switch checked="{{settings.isMonetEnabled}}" color="{{settings.seedColor}}" bindchange="onMonetToggle" />
+    </view>
+
+    <view class="swatch-grid">
+      <view
+        wx:for="{{seedColors}}"
+        wx:key="key"
+        class="swatch-item"
+        data-hex="{{item.hex}}"
+        bindtap="onSelectSeedColor"
+      >
+        <view
+          class="swatch-circle {{settings.seedColor === item.hex ? 'swatch-active' : ''}}"
+          style="background-color: {{item.hex}};"
+        >
+          <text wx:if="{{settings.seedColor === item.hex}}" class="check-mark">✓</text>
+        </view>
+        <text class="swatch-name">{{item.name}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">视觉材质</text>
+  </view>
+
+  <view class="card switch-row">
+    <view>
+      <view class="switch-title">卡片半透明毛玻璃效果</view>
+      <view class="switch-sub">低性能设备上关闭可获得更干脆的对比度</view>
+    </view>
+    <switch checked="{{settings.isBlurEnabled}}" color="{{settings.seedColor}}" bindchange="onBlurToggle" />
+  </view>
+</view>

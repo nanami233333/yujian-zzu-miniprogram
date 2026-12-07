@@ -1,0 +1,29 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="intro card">
+    <view class="intro-title">本科教务系统</view>
+    <view class="intro-sub">按学籍培养、考试成绩、课表教室三类组织常用教务功能</view>
+  </view>
+
+  <view wx:for="{{groups}}" wx:key="name">
+    <view class="section-header">
+      <text class="section-title">{{item.name}}</text>
+    </view>
+    <view class="eas-list">
+      <view
+        wx:for="{{item.items}}"
+        wx:for-item="sub"
+        wx:key="id"
+        class="eas-row card"
+        data-id="{{sub.id}}"
+        bindtap="onSubTap"
+      >
+        <view class="eas-badge">{{sub.iconText}}</view>
+        <view class="eas-info">
+          <view class="eas-name">{{sub.title}}</view>
+          <view class="eas-desc">{{sub.subtitle}}</view>
+        </view>
+        <text class="eas-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>

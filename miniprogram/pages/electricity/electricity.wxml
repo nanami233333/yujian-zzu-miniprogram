@@ -1,0 +1,118 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="balance-card card">
+    <view class="bal-top">
+      <view>
+        <view class="bal-label">一卡通当前余额</view>
+        <view class="bal-num">¥ {{cardBalance}}</view>
+      </view>
+      <view class="badge" bindtap="refreshAllMeters">全部刷新</view>
+    </view>
+    <view class="bal-tip">提示：充值前请核对房间号；若网络超时未确认，请先核查卡余额避免重复扣款。</view>
+  </view>
+
+  <view class="section-header">
+    <text class="section-title">已绑定的宿舍电表 ({{meters.length}})</text>
+    <text class="section-action" bindtap="openPicker">+ 绑定房间</text>
+  </view>
+
+  <view wx:if="{{meters.length > 0}}" class="meter-list">
+    <view wx:for="{{meters}}" wx:key="id" class="meter-card card">
+      <view class="meter-head">
+        <view class="meter-title-wrap">
+          <text class="meter-name">{{item.label}}</text>
+          <text wx:if="{{item.isPinned}}" class="pin-tag">首页置顶</text>
+        </view>
+        <text class="meter-energy">{{item.remainingText}}</text>
+      </view>
+      <view class="meter-sub">更新：{{item.updatedAt}} · 编码 {{item.roomCode}}</view>
+      <view class="meter-actions">
+        <view class="act-btn" data-id="{{item.id}}" bindtap="onQueryMeter">查余量</view>
+        <view class="act-btn" data-id="{{item.id}}" bindtap="onPinMeter">{{item.isPinned ? '已置顶' : '置顶首页'}}</view>
+        <view class="act-btn act-primary" data-id="{{item.id}}" bindtap="openRecharge">充电费</view>
+        <view class="act-btn act-danger" data-id="{{item.id}}" bindtap="onDeleteMeter">移除</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:else class="card empty-box" bindtap="openPicker">
+    <view class="empty-title">还没有绑定宿舍房间</view>
+    <view class="empty-sub">点击右上角「绑定房间」，按校区/楼栋/楼层/房间逐步选择</view>
+  </view>
+
+  <!-- 四级宿舍选择器 -->
+  <view wx:if="{{showPicker}}" class="modal-mask" bindtap="closePicker">
+    <view class="modal-sheet card" catchtap="noop">
+      <view class="modal-header">
+        <text class="modal-title">选择宿舍（{{levelTitle}}）</text>
+        <text class="modal-close" bindtap="closePicker">取消</text>
+      </view>
+
+      <view wx:if="{{pickerPath.length > 0}}" class="crumb-bar">
+        <text class="crumb-text">{{pickerBreadcrumb}}</text>
+        <text class="crumb-back" bindtap="onPickerBack">返回上一级</text>
+      </view>
+
+      <scroll-view scroll-y class="picker-list">
+        <view wx:if="{{pickerLoading}}" class="muted-text" style="padding: 32rpx 0; text-align: center;">正在加载选项...</view>
+        <view
+          wx:for="{{pickerNodes}}"
+          wx:key="id"
+          class="picker-item"
+          data-index="{{index}}"
+          bindtap="onPickNode"
+        >
+          <text class="picker-item-name">{{item.name}}</text>
+          <text class="picker-item-arrow">›</text>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- 充值弹窗 -->
+  <view wx:if="{{rechargeTarget}}" class="modal-mask" bindtap="closeRecharge">
+    <view class="modal-sheet card" catchtap="noop">
+      <view class="modal-header">
+        <text class="modal-title">电费充值 · {{rechargeTarget.label}}</text>
+        <text class="modal-close" bindtap="closeRecharge">关闭</text>
+      </view>
+
+      <view class="amount-grid">
+        <view
+          wx:for="{{amountPresets}}"
+          wx:key="*this"
+          class="amount-chip {{rechargeAmount === item ? 'amount-chip-active' : ''}}"
+          data-amount="{{item}}"
+          bindtap="onSelectAmount"
+        >
+          ¥{{item}}
+        </view>
+      </view>
+
+      <view class="field-label">自定义金额（整数元）</view>
+      <input
+        class="text-input"
+        type="number"
+        placeholder="输入充值金额"
+        value="{{customAmount}}"
+        bindinput="onCustomAmountInput"
+      />
+
+      <view class="field-label">一卡通消费密码</view>
+      <input
+        class="text-input"
+        password
+        placeholder="请输入6位消费密码"
+        value="{{paymentPassword}}"
+        bindinput="onPayPwdInput"
+      />
+
+      <view wx:if="{{rechargeHint}}" class="recharge-hint {{rechargeHintType === 'warn' ? 'hint-warn' : 'hint-err'}}">
+        {{rechargeHint}}
+      </view>
+
+      <button class="primary-btn" style="margin-top: 24rpx;" loading="{{recharging}}" bindtap="onSubmitRecharge">
+        确认充值 ¥{{rechargeAmount}}
+      </button>
+    </view>
+  </view>
+</view>

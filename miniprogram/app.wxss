@@ -1,0 +1,121 @@
+page {
+  min-height: 100vh;
+  background-color: #f4f6fa;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  box-sizing: border-box;
+}
+
+view,
+text,
+input,
+button,
+scroll-view {
+  box-sizing: border-box;
+}
+
+.page-root {
+  min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--text);
+  padding: 24rpx 28rpx 48rpx;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.card {
+  background-color: var(--surface);
+  border: 1rpx solid var(--border);
+  border-radius: 28rpx;
+  padding: 28rpx;
+  box-shadow: var(--shadow);
+}
+
+.card-glass {
+  background-color: var(--glass);
+  border: 1rpx solid var(--border);
+  border-radius: 28rpx;
+  padding: 28rpx;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 28rpx 4rpx 16rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.section-action {
+  font-size: 26rpx;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  border-radius: 22rpx;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+  border: none;
+}
+
+.secondary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 84rpx;
+  border-radius: 22rpx;
+  background-color: var(--surface-2);
+  color: var(--text);
+  font-size: 28rpx;
+  font-weight: 600;
+  border: 1rpx solid var(--border);
+}
+
+.muted-text {
+  color: var(--text-sub);
+  font-size: 26rpx;
+}
+
+.empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx 24rpx;
+  text-align: center;
+}
+
+.empty-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 10rpx;
+}
+
+.empty-sub {
+  font-size: 24rpx;
+  color: var(--text-sub);
+}

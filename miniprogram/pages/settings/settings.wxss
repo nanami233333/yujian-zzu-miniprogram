@@ -1,0 +1,94 @@
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 28rpx;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 36rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-info {
+  flex: 1;
+}
+
+.profile-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.profile-sub {
+  font-size: 22rpx;
+  color: var(--text-sub);
+  margin-top: 6rpx;
+}
+
+.menu-card {
+  padding: 6rpx 28rpx;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid var(--border);
+}
+
+.menu-row-last {
+  border-bottom: none;
+}
+
+.menu-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.menu-sub {
+  font-size: 22rpx;
+  color: var(--text-sub);
+  margin-top: 4rpx;
+}
+
+.menu-arrow {
+  font-size: 32rpx;
+  color: var(--text-muted);
+  margin-left: 12rpx;
+}
+
+.about-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.about-ver {
+  font-size: 22rpx;
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 6rpx;
+}
+
+.about-desc {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  line-height: 1.55;
+  margin-top: 14rpx;
+}
+
+.logout-btn {
+  margin-top: 28rpx;
+  color: #e53935;
+}

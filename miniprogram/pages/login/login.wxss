@@ -1,0 +1,83 @@
+.login-hero {
+  margin-bottom: 20rpx;
+}
+
+.login-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.login-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--text-sub);
+  line-height: 1.5;
+}
+
+.form-card {
+  margin-bottom: 20rpx;
+}
+
+.field-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 18rpx;
+}
+
+.text-input {
+  height: 86rpx;
+  padding: 0 24rpx;
+  border-radius: 18rpx;
+  background-color: var(--surface-2);
+  color: var(--text);
+  font-size: 28rpx;
+}
+
+.mfa-tip {
+  font-size: 24rpx;
+  color: var(--text-sub);
+  margin-bottom: 16rpx;
+}
+
+.sms-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.sms-input {
+  flex: 1;
+}
+
+.sms-send-btn {
+  height: 86rpx;
+  padding: 0 24rpx;
+  border-radius: 18rpx;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-disabled {
+  background-color: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.trust-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 20rpx;
+}
+
+.trust-label {
+  font-size: 24rpx;
+  color: var(--text-sub);
+}

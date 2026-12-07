@@ -1,0 +1,29 @@
+<view class="page-root" style="{{themeStyle}}">
+  <view class="header-card card">
+    <view class="header-title">郑大校园服务</view>
+    <view class="header-sub">聚合图书馆、一卡通电费、郑大邮箱与本科教务入口</view>
+  </view>
+
+  <view wx:for="{{groups}}" wx:key="name" class="group-block">
+    <view class="section-header">
+      <text class="section-title">{{item.name}}</text>
+    </view>
+    <view class="service-grid">
+      <view
+        wx:for="{{item.items}}"
+        wx:for-item="svc"
+        wx:key="id"
+        class="service-card card"
+        data-id="{{svc.id}}"
+        bindtap="onServiceTap"
+      >
+        <view class="svc-icon" style="background-color: {{svc.accentBg}};">{{svc.iconText}}</view>
+        <view class="svc-body">
+          <view class="svc-title">{{svc.title}}</view>
+          <view class="svc-sub">{{svc.subtitle}}</view>
+        </view>
+        <text class="svc-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>
