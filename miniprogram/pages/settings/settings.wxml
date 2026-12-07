@@ -51,18 +51,4 @@
   <button wx:if="{{!isDemo}}" class="secondary-btn logout-btn" bindtap="onLogout">
     退出登录并切换回演示模式
   </button>
-
-  <view class="section-header">
-    <text class="section-title">赞赏支持</text>
-  </view>
-
-  <view class="appreciate-card card">
-    <image
-      class="appreciate-qr"
-      src="/assets/appreciate-qr.jpg"
-      mode="widthFix"
-      show-menu-by-longpress="true"
-    />
-    <view class="appreciate-tip">长按图片可直接识别赞赏码，感谢支持</view>
-  </view>
 </view>
